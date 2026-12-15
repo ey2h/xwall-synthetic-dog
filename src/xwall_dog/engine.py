@@ -44,7 +44,14 @@ const RVA_FIND = 0x54A0;
 const RVA_CMD = 0x21B0;
 const RVA_GETCURRENT = 0x2CA40;
 const RVA_GETNEXT = 0x2D5D0;
-const RVA_XWALL_PNP = 0x1F0AC0;
+// Vendor target: XWall.exe 5.5.26.1201 x64 (SHA-256 75E3A1AD...77B4D18596).
+// Located by old/new PE export comparison + Capstone address-normalized
+// function fingerprint (old 0x1F0AC0 -> new 0x205180; same 777-byte /
+// 190-instruction device-presence enumerator). Replacing the old RVA in
+// 5.5.26.1201 corrupts unrelated code and causes poisoned calculations plus
+// the vendor export rejection. The historical 5.5.26.824 binary remains
+// untouched in backup and its original packaged EXE is kept separately.
+const RVA_XWALL_PNP = 0x205180;
 const RVA_PLOT_SET = 0x200F0;
 const RVA_PLOT_GET = 0x1F730;
 
@@ -523,7 +530,7 @@ setTimeout(function(){ clearInterval(timer); if (!done) send({kind:"install-time
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="XWALL synthetic virtual dongle engine (no recorded replies)")
-    parser.add_argument("--version", action="version", version="XWall VirtualDog v5.5.26.0920 synthetic")
+    parser.add_argument("--version", action="version", version="XWall VirtualDog v5.5.26.1201-adapt synthetic (project 5.5.26.0920)")
     parser.add_argument("--exe", required=True, help="original XWall.exe or XStrCal.exe path")
     parser.add_argument("--app-arg", action="append", default=[], help="optional argument passed to original app")
     parser.add_argument("--quiet", action="store_true")

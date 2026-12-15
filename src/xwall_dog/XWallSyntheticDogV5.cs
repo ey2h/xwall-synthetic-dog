@@ -10,7 +10,7 @@ namespace XWallVirtualDog
 {
     public class DogForm : Form
     {
-        private const string AppTitle = "XWALL 合成狗 v5 · 原生单文件便携版";
+        private const string AppTitle = "XWALL 合成狗 v5 · 1201新版适配单文件";
         private readonly string baseDir;
         private readonly string configPath;
         private readonly string startupTarget;
@@ -201,7 +201,7 @@ namespace XWallVirtualDog
             btnExit.Click += delegate { Close(); };
 
             Label badge = new Label();
-            badge.Text = "v5-synthetic · 原生单文件";
+            badge.Text = "5.5.26.1201适配 · 原生单文件";
             badge.Font = new Font("Microsoft YaHei UI", 8.5F, FontStyle.Regular);
             badge.ForeColor = Color.FromArgb(110, 125, 142);
             badge.AutoSize = true;
@@ -276,7 +276,7 @@ namespace XWallVirtualDog
         private string EnsureRuntime()
         {
             string runtimeRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                Path.Combine("XWallSyntheticDogV5", "runtime-v5.5.26.0920-auto2"));
+                Path.Combine("XWallSyntheticDogV5", "runtime-v5.5.26.1201-direct"));
             string ready = Path.Combine(runtimeRoot, "payload.ready");
             if (File.Exists(ready) && File.Exists(Path.Combine(runtimeRoot, "pythonw.exe")) && File.Exists(Path.Combine(runtimeRoot, "xwall_v5_engine.py")))
                 return runtimeRoot;
@@ -316,26 +316,13 @@ namespace XWallVirtualDog
                 psi.WindowStyle = ProcessWindowStyle.Hidden;
                 Process engineProcess = Process.Start(psi);
                 if (engineProcess == null) throw new Exception("无法启动虚拟狗引擎。");
-                if (string.Equals(Path.GetFileName(target), "XWall.exe", StringComparison.OrdinalIgnoreCase))
-                {
-                    string watcher = Path.Combine(runtime, "xwall_v5_autorepair.py");
-                    if (File.Exists(watcher))
-                    {
-                        ProcessStartInfo watchInfo = new ProcessStartInfo();
-                        watchInfo.FileName = python;
-                        watchInfo.Arguments = "\"" + watcher + "\"";
-                        watchInfo.WorkingDirectory = runtime;
-                        watchInfo.UseShellExecute = false;
-                        watchInfo.CreateNoWindow = true;
-                        watchInfo.WindowStyle = ProcessWindowStyle.Hidden;
-                        Process.Start(watchInfo);
-                    }
-                }
+                // Vendor 5.5.26.1201 renders colored plots directly in native export.
+                // Do not launch the legacy EMF->PNG watcher or alter completed output.
                 System.Threading.Thread.Sleep(900);
                 if (engineProcess.HasExited && engineProcess.ExitCode != 0)
                     throw new Exception("虚拟狗引擎提前退出（代码 " + engineProcess.ExitCode + "）。请检查 Python 3.12 与 frida 17.26。");
                 lblStatus.ForeColor = Color.FromArgb(22, 125, 78);
-                lblStatus.Text = "● 已加载虚拟狗：" + displayName + "  |  纯合成授权 · 实时LCG挑战 · 外联拦截\r\n目标仍为原版文件：" + target;
+                lblStatus.Text = "● 已加载虚拟狗：" + displayName + "  |  新版原生直接彩色 · 不套旧修复器\r\n目标仍为原版文件：" + target;
             }
             catch (Exception ex)
             {
