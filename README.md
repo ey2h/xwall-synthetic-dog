@@ -20,6 +20,8 @@
 ## 目录
 
 - [src/xwall_dog/engine.py](src/xwall_dog/engine.py)：VirtualDog/5-synthetic，Frida 进程内合成引擎。
+- [src/xwall_dog/XWallSyntheticDogV5.cs](src/xwall_dog/XWallSyntheticDogV5.cs)：原生.NET Framework 4单文件自解压启动器源码，内嵌运行时载荷并启动自动修复监视器。
+- [src/xwall_dog/xwall_v5_autorepair.py](src/xwall_dog/xwall_v5_autorepair.py)：导出完成提示监视、原厂OLE忙碌自动重试、自动彩色副本生成；不含狗协议或身份信息。
 - [tools/doc_color_repair.py](tools/doc_color_repair.py)：RTF/DOC 导出件彩色修复器。
 - [docs/VERIFICATION.md](docs/VERIFICATION.md)：实测记录、根因、边界与后续路线。
 - [VERSION](VERSION)：本项目版本。
