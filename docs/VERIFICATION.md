@@ -15,7 +15,7 @@
 - **颜色验收。** 应用最终RTF落盘是 `.rtf` 扩展名下的 OLE Word 二进制，原厂实物狗相同。原生件在真实 Word p26为灰度渐变；修复后 RTF(7,563,256 B，62 PNG图元、0 EMF) 与 DOC(2,357,248 B，121页、62 InlineShape、0残留EMF) 在真实可见 Word 为鲜艳红黄绿蓝渐变。渐变形 ROI 22,680像素，强色 chroma>80：原厂原生64→原厂修复5759；v5最终RTF=5759、DOC=5759。原厂原生少量计数来自坐标轴/边缘抗锯齿。
 - **无实物狗冷启动已通过。** 管理员临时 `Disable-PnpDevice` 精确实物实例，PnP状态为`Error`时只运行纯合成v5与原版XWall：启动15.31 s，成功从空白新建结构/计算并原生导出，确认到完成92.01 s（自动重试OLE忙碌2次），原生763,392 B。随后`Enable-PnpDevice`恢复Status OK。其修复彩色DOC为121页/62图/EMF残留0；Word正文102,369字节、SHA-256 `785fa5e1…6f9efc11`，与原厂实物狗件逐字节相同。证据在研发交付目录`evidence/no-hardware/`，不随公开仓库分发。
 - **XStrCal仅验证启动。** 最终v5直接启动原厂XStrCal.exe，真实主窗口“豪沃克结构计算 - [XStructCalc1]”出现，遥测确认合成HDSR/FACT写入、fD/fMM/fM映射被调用，无授权/警告弹窗。画布为空，尚未导入模型、计算、保存或导出，不宣称完整XStrCal验收。证据在研发目录`evidence/xstrcal/`。
-- **v5便携启动器已构建。** 新WinForms exe内嵌最终v5引擎并移除profile释放；经打包exe自身实测，XWall按钮进入真实新建主窗口，XStrCal按钮进入真实结构计算主窗口，日志确认合成身份/LCG挑战。旧v3/v4发行包未动。新的Setup安装器和导出后自动修复包装仍未完成；公开仓库仍仅发布源码与脱敏说明，不发布本机编译exe或原厂输出。
+- **v5原生单文件便携版已构建。** 最终交付为单个原生.NET Framework4 WinForms EXE，内嵌压缩载荷（普通Python3.12、精简标准库/DLL、Frida17.26绑定、PyArmor9.3.1混淆的最终v5引擎）；首次运行释放至LocalAppData，无需另装Python。清缓存/清PYTHONPATH/异目录实测成功启动真实XWall新建主窗口和XStrCal主窗口，日志确认合成身份、LCG挑战及recorded_dongle_bytes=False。最终EXE及释放的加密态引擎对关键常量/RVA/身份/profile明文扫描0命中；载荷无真实狗私钥、密文应答或录制profile。旧v3/v4包未动。PyInstaller onefile冻结引擎试验版虽能显示界面/启动XStrCal，但XWall冻结Frida回调挂起，已淘汰不交付。PyArmor trial/未商业签名；混淆不能保证抵抗动态调试；Setup不需交付。导出后自动修复仍未集成进EXE。
 - **仍未完成。** XStrCal完整计算/保存/导出验收、v5 Setup安装包构建、导出后自动修复与启动器/安装器的一体化；原生最终文件到彩色副本目前由`tools/doc_color_repair.py`与验收脚本串联。
 
 ## 1. 计算书彩色显示：根因与修复
