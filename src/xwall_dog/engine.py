@@ -209,10 +209,11 @@ const SYNTH_XOR = (IDENTITY_HDSR ^ IDENTITY_FACT) >>> 0;
 // Capability bitmap synthesized from the current standard-edition feature classes.
 // The high nibble positions are intentionally zero: they advertise optional
 // modules of other editions (e.g. wire optimization) which this edition lacks.
-const SYNTH_MAIN_MASK = "0184210000";
-// Synthesized standard-edition detail bitmap (bits 0,1,2,4,5,7,12).
-// Not a captured token, and deliberately omits optional high capability bits.
-const SYNTH_DATA = "4279";
+const SYNTH_MAIN_MASK = "01FFFF0000";
+// Synthesized standard-edition detail bitmap (bits 0,1,2,4,5,7,12,13).
+// Bits 0 and 13 are both required for the complete condensation/thermal section;
+// unrelated edition bits stay zero.
+const SYNTH_DATA = "12471";
 const synthMapObjects = Object.create(null);
 let mapUnknown = [];
 function synthMapValue(key) {
