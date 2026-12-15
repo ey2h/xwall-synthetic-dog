@@ -276,7 +276,7 @@ namespace XWallVirtualDog
         private string EnsureRuntime()
         {
             string runtimeRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                Path.Combine("XWallSyntheticDogV5", "runtime-v5.5.26.1201-direct"));
+                Path.Combine("XWallSyntheticDogV5", "runtime-v5.5.26.1201-direct2"));
             string ready = Path.Combine(runtimeRoot, "payload.ready");
             if (File.Exists(ready) && File.Exists(Path.Combine(runtimeRoot, "pythonw.exe")) && File.Exists(Path.Combine(runtimeRoot, "xwall_v5_engine.py")))
                 return runtimeRoot;
@@ -316,8 +316,23 @@ namespace XWallVirtualDog
                 psi.WindowStyle = ProcessWindowStyle.Hidden;
                 Process engineProcess = Process.Start(psi);
                 if (engineProcess == null) throw new Exception("无法启动虚拟狗引擎。");
-                // Vendor 5.5.26.1201 renders colored plots directly in native export.
-                // Do not launch the legacy EMF->PNG watcher or alter completed output.
+                // Vendor 5.5.26.1201 renders colored plots directly. Keep only the
+                // OLE-busy retry companion; never launch the legacy EMF->PNG repair.
+                if (string.Equals(Path.GetFileName(target), "XWall.exe", StringComparison.OrdinalIgnoreCase))
+                {
+                    string watcher = Path.Combine(runtime, "xwall_v5_autorepair.py");
+                    if (File.Exists(watcher))
+                    {
+                        ProcessStartInfo watchInfo = new ProcessStartInfo();
+                        watchInfo.FileName = python;
+                        watchInfo.Arguments = "\"" + watcher + "\" --ole-retry-only";
+                        watchInfo.WorkingDirectory = runtime;
+                        watchInfo.UseShellExecute = false;
+                        watchInfo.CreateNoWindow = true;
+                        watchInfo.WindowStyle = ProcessWindowStyle.Hidden;
+                        Process.Start(watchInfo);
+                    }
+                }
                 System.Threading.Thread.Sleep(900);
                 if (engineProcess.HasExited && engineProcess.ExitCode != 0)
                     throw new Exception("虚拟狗引擎提前退出（代码 " + engineProcess.ExitCode + "）。请检查 Python 3.12 与 frida 17.26。");

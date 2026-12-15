@@ -1,6 +1,6 @@
 """Native-launcher sidecar: watch XWall's own completion dialog and repair its output.
 
-Runs under the ordinary Python runtime embedded in the native single-file EXE.
+DISTRIBUTION ONLY. Runs under the ordinary Python runtime embedded in the native EXE.
 It never hooks XWall; it only reads visible dialog text, then calls the same verified
 doc_color_repair.py pipeline on the completed native output to write colored copies
 beside it. No dog identity or protocol state is involved.
@@ -21,7 +21,8 @@ import win32gui
 import win32process
 
 RUNTIME = Path(__file__).resolve().parent
-LOG = RUNTIME / "logs" / "autorepair.jsonl"
+OLE_RETRY_ONLY = "--ole-retry-only" in sys.argv
+LOG = RUNTIME / "logs" / ("ole-retry.jsonl" if OLE_RETRY_ONLY else "autorepair.jsonl")
 SUCCESS = "计算书文件创建完成!"
 MUTEX_NAME = "Local\\XWallVirtualDogV5AutoRepairWatcher"
 
@@ -134,7 +135,7 @@ def main() -> int:
     mutex = kernel.CreateMutexW(None, False, MUTEX_NAME)
     if kernel.GetLastError() == 183:
         return 0
-    log({"kind": "watcher-start", "pid": os.getpid(), "runtime": str(RUNTIME)})
+    log({"kind": "watcher-start", "mode": "ole-retry-only" if OLE_RETRY_ONLY else "repair", "pid": os.getpid(), "runtime": str(RUNTIME)})
     seen = set()
     observed_xwall = False
     idle_since = None
@@ -147,7 +148,10 @@ def main() -> int:
                 if now - last_retry_log > 2.5:
                     log({"kind": "ole-busy-retry", "clicked": retried})
                     last_retry_log = now
-            dialogs = success_paths()
+            # Native XWall 5.5.26.1201 already exports colored plots. In the
+            # launcher's default ole-retry-only mode never inspect completion
+            # files, never rewrite output, and never open a notification box.
+            dialogs = [] if OLE_RETRY_ONLY else success_paths()
             if dialogs:
                 observed_xwall = True
                 idle_since = None
