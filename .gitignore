@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+*.log
+*.jsonl
+*.emf
+*.doc
+*.docx
+*.rtf
+*.pdf
+*.png
+tmp/
+.runtime/
+.venv/
+venv/
+logs/
