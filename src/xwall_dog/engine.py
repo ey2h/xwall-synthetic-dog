@@ -1,11 +1,13 @@
 """XWALL VirtualDog v5 — synthetic authorization state, no recorded dongle replies.
 
-Unlike v3/v4, this engine does not contain or replay any byte captured from a real
-ROCKEY6 Smart.  It synthesizes the small semantic state XWall consumes:
+Unlike v3/v4, this engine contains no recorded command response profile. It
+synthesizes the semantic state XWall consumes:
 
-* two 32-bit installation-identity words (sanitized constants);
-* an in-process property map for HWKPlot;
-* the LCG-based four-word random challenge response derived from each live seed;
+* two sanitized 32-bit installation-identity words (0x1A2B3C4D / 0x5E6F7081);
+* a standard-edition capability bitmap (fM/fD/fMM) synthesized from feature classes;
+* typed HDSR/FACT entries written through the vendor's own HWKGlobPropMap setter;
+  the original getter and its VARIANT storage stay intact for the evaluator/exporter;
+* the MSVC LCG four-word random challenge answer derived from each live seed;
 * device-present and transport success values.
 
 All hooks are user-mode, in-process Frida hooks. Original files remain untouched.
@@ -24,7 +26,6 @@ import frida
 
 HERE = Path(__file__).resolve().parent
 LOG = HERE / "logs" / "virtual-dog-runtime.jsonl"
-ENGINE_VERSION = "5.5.26.0920"
 
 
 def build_js(verbose: bool = False) -> str:
@@ -36,6 +37,7 @@ const STATUS_FLAGS = 0x1080;
 let stats = {open:0, find:0, challenge:0, status:0, query:0, hwPresent:0, propSet:0, propHit:0, propMiss:[], sanitized:0, unknown:[], netBlocked:0};
 const keep = [];
 let randSeed = 0;
+let traceExport = false;
 const originalRandomTest = 0x2C3E0;
 const RVA_OPEN = 0x2BFD0;
 const RVA_FIND = 0x54A0;
@@ -85,18 +87,18 @@ function putProp(prop, key, value) {
   else if (key === "FACT") { if (v !== IDENTITY_FACT) stats.sanitized++; v = IDENTITY_FACT; }
   propStore[slotName(prop, key)] = v;
   stats.propSet++;
-  if (verbose && stats.propSet <= 40) send({kind:"prop-set", key:key, value:v});
+  if (verbose && stats.propSet <= 40) send({kind:"prop-set", key:key, value:v, receiver:prop.toString()});
   return v;
 }
 function getProp(prop, key) {
   const k = slotName(prop, key);
   if (Object.prototype.hasOwnProperty.call(propStore, k)) {
     const v = propStore[k]; stats.propHit++;
-    if (verbose && stats.propHit <= 40) send({kind:"prop-get", key:key, value:v});
+    if (verbose && stats.propHit <= 40) send({kind:"prop-get", key:key, value:v, receiver:prop.toString()});
     return v;
   }
   if (key && !key.startsWith("TRC") && stats.propMiss.indexOf(key) < 0) {
-    stats.propMiss.push(key); send({kind:"prop-miss", key:key});
+    stats.propMiss.push(key); send({kind:"prop-miss", key:key, receiver:prop.toString()});
   }
   return 0;
 }
@@ -104,20 +106,38 @@ function getProp(prop, key) {
 function installPropertyMap() {
   const plot = Process.findModuleByName("HWKPlot.dll");
   if (!plot || !plot.base) return false;
-  const setFake = new NativeCallback(function(self, keyPtr, value) {
-    const key = readKey(keyPtr);
-    if (key) putProp(self, key, value);
-    return;
-  }, "void", ["pointer", "pointer", "uint"]);
-  const getFake = new NativeCallback(function(self, keyPtr) {
-    const key = readKey(keyPtr);
-    return key ? getProp(self, key) : 0;
-  }, "uint", ["pointer", "pointer"]);
-  keep.push(setFake, getFake);
-  Interceptor.replace(plot.base.add(RVA_PLOT_SET), setFake);
-  Interceptor.replace(plot.base.add(RVA_PLOT_GET), getFake);
-  if (verbose) send({kind:"installed", module:"HWKPlot.dll", hooks:["synthetic-prop-set","synthetic-prop-get"]});
+  // Keep the vendor's real HWKGlobPropMap storage and its typed VARIANT getter.
+  // Downstream code (HWKUDataInfo::InitCurrent, evaluator, exporter) reads VARIANTs
+  // through the original vtable; replacing that with raw JS integers breaks both
+  // calculation output and export. We only attach to the genuine setter to
+  // normalize the two identity words in place.
+  Interceptor.attach(plot.base.add(RVA_PLOT_SET), { onEnter(args) {
+    let key=null; try { key=readKey(args[1]); } catch(e) {}
+    if (key === "HDSR") args[2] = ptr(IDENTITY_HDSR);
+    else if (key === "FACT") args[2] = ptr(IDENTITY_FACT);
+    if (verbose && stats.propSet < 40) send({kind:"prop-set", key:key, value:args[2].toUInt32()});
+    stats.propSet++;
+  }});
+  if (verbose) send({kind:"installed", module:"HWKPlot.dll", hooks:["original-typed-prop-map","identity-normalizer"]});
   return true;
+}
+
+// Store one typed 32-bit property through the vendor's own setter using a real
+// XYUtil::String key constructed by HWKUtil. This is needed because v5 no longer
+// runs the original GetCurrent implementation that normally performs these writes.
+function storeNativeProperty(prop, key, value) {
+  const hu = Process.findModuleByName("HWKUtil.dll");
+  if (!hu || !hu.base) throw new Error("HWKUtil unavailable");
+  const ctor = new NativeFunction(hu.base.add(0x2540), "pointer", ["pointer", "pointer"]);
+  const dtor = new NativeFunction(hu.base.add(0x1810), "void", ["pointer"]);
+  const keyObj = targetMalloc(64);
+  ctor(keyObj, Memory.allocUtf16String(key));
+  try {
+    const target = prop.readPointer().add(112).readPointer();
+    const setter = new NativeFunction(target, "void", ["pointer", "pointer", "uint"]);
+    setter(prop, keyObj, value >>> 0);
+  } finally { dtor(keyObj); }
+  if (verbose) send({kind:"native-prop-set", key:key, value:value>>>0});
 }
 
 // ---------------------------------------------------------------------------
@@ -129,8 +149,10 @@ function installPropertyMap() {
 function installIdentityStubs(sci) {
   const curFake = new NativeCallback(function(self) {
     const prop = self.add(376);
-    putProp(prop, "HDSR", IDENTITY_HDSR);
-    putProp(prop, "FACT", IDENTITY_FACT);
+    try {
+      storeNativeProperty(prop, "HDSR", IDENTITY_HDSR);
+      storeNativeProperty(prop, "FACT", IDENTITY_FACT);
+    } catch(e) { send({kind:"native-prop-error", error:String(e), stack:e.stack}); }
     send({kind:"synth-identity", scope:"current", keys:["HDSR","FACT"]});
     return 0;
   }, "int64", ["pointer"]);
@@ -142,6 +164,166 @@ function installIdentityStubs(sci) {
   Interceptor.replace(sci.base.add(RVA_GETCURRENT), curFake);
   Interceptor.replace(sci.base.add(RVA_GETNEXT), nextFake);
   if (verbose) send({kind:"installed", module:"HWKSciCal.dll", hooks:["synth-GetCurrent","synth-GetNext"]});
+}
+
+// ---------------------------------------------------------------------------
+// Synthetic MapInfo cache.  The vendor SDK returns pointers to interned
+// length-prefixed narrow strings.  We provide our own small allocator for the
+// handful of keys consumed by XWall's startup/authorization checks.  No entry
+// is copied from a real token; values derive from synthetic constants.
+// ---------------------------------------------------------------------------
+let targetMallocFn = null;
+function targetMalloc(size) {
+  if (!targetMallocFn) {
+    const crt = Process.findModuleByName("ucrtbase.dll");
+    if (!crt) throw new Error("ucrtbase.dll not loaded");
+    const f = crt.findExportByName("malloc");
+    if (!f) throw new Error("malloc export not found");
+    targetMallocFn = new NativeFunction(f, "pointer", ["size_t"]);
+  }
+  const q = targetMallocFn(size);
+  if (!q || q.isNull()) throw new Error("target malloc failed");
+  return q;
+}
+function makeInterned(s, kind, capacity) {
+  const n = s.length;
+  const p = targetMalloc(16 + capacity + 16);
+  // The first word is the COW reference count for the one cached owner. Each
+  // returned value is an additional reference (incremented in the hook).
+  p.writeU32(1); p.add(4).writeU32(capacity); p.add(8).writeU32(n);
+  for (let i=0;i<n;i++) p.add(12+i).writeU8(s.charCodeAt(i) & 0xff);
+  p.add(12+n).writeU8(0);
+  return p;
+}
+function makeInternedRaw(raw, capacity) {
+  const p = targetMalloc(16 + capacity + 16);
+  p.writeU32(1); p.add(4).writeU32(capacity); p.add(8).writeU32(raw.length);
+  for (let i=0;i<raw.length;i++) p.add(12+i).writeU8(raw[i] & 0xff);
+  p.add(12+raw.length).writeU8(0);
+  return p;
+}
+const BASE_FUNC = 35815455;
+const MAP_KEY_MAIN = BASE_FUNC.toString(16) + "M";       // 222801fM
+const MAP_KEY_DATA = BASE_FUNC.toString(16) + "D";       // 222801fD
+const SYNTH_XOR = (IDENTITY_HDSR ^ IDENTITY_FACT) >>> 0;
+// Capability bitmap synthesized from the current standard-edition feature classes.
+// The high nibble positions are intentionally zero: they advertise optional
+// modules of other editions (e.g. wire optimization) which this edition lacks.
+const SYNTH_MAIN_MASK = "0184210000";
+// Synthesized standard-edition detail bitmap (bits 0,1,2,4,5,7,12).
+// Not a captured token, and deliberately omits optional high capability bits.
+const SYNTH_DATA = "4279";
+const synthMapObjects = Object.create(null);
+let mapUnknown = [];
+function synthMapValue(key) {
+  if (key === "FACT") return String(IDENTITY_FACT);
+  if (key === "XWALLID") return String(IDENTITY_HDSR);
+  if (key === MAP_KEY_DATA) return SYNTH_DATA;
+  if (key === MAP_KEY_MAIN || key === MAP_KEY_MAIN + "M") return SYNTH_MAIN_MASK;
+  return null;
+}
+function synthMapPointer(key) {
+  if (Object.prototype.hasOwnProperty.call(synthMapObjects, key)) {
+    const cached = synthMapObjects[key];
+    if (traceExport) send({kind:"export-map-return", key:key, ptr:cached.toString(), rc:cached.readU32(), cap:cached.add(4).readU32(), len:cached.add(8).readU32()});
+    return cached;
+  }
+  const value = synthMapValue(key);
+  if (value === null) return null;
+  // Narrow strings observed as kind=2, capacity=16/32; Binary main value as kind=3.
+  const isBinary = (key === MAP_KEY_MAIN);
+  let obj;
+  if (isBinary) {
+    // Synthetic 15-byte binary record: ASCII feature mask + NUL + 4-byte
+    // domain-separated synthetic tag (derived only from the two custom constants).
+    const raw = [];
+    for (let i=0;i<SYNTH_MAIN_MASK.length;i++) raw.push(SYNTH_MAIN_MASK.charCodeAt(i));
+    raw.push(0);
+    const tag = (Math.imul(SYNTH_XOR, 0x9E3779B1) ^ 0xA2B3C4D5) >>> 0;
+    raw.push(tag & 0xff, (tag >>> 8) & 0xff, (tag >>> 16) & 0xff, (tag >>> 24) & 0xff);
+    obj = makeInternedRaw(raw, 32);
+  } else obj = makeInterned(value, 2, (value.length > 10 || key === MAP_KEY_MAIN + "M") ? 32 : 16);
+  synthMapObjects[key] = obj;
+  if (verbose) {
+    let bt = [];
+    try { bt = Thread.backtrace().slice(0,12).map(function(a){ const m=Process.findModuleByAddress(a); return m ? m.name+"+"+a.sub(m.base).toString() : a.toString(); }); } catch(e) { bt = ["ERR:"+String(e)]; }
+    send({kind:"synth-map-object", key:key, value:value, kindField:isBinary?3:2, bt:bt});
+  }
+  return obj;
+}
+function installSyntheticMap(sci) {
+  const strFake = new NativeCallback(function(self, out, keyObj) {
+    let key = null; try { key = readKey(keyObj); } catch(e) {}
+    let p = synthMapPointer(key);
+    if (p === null) {
+      if (key && mapUnknown.indexOf(key) < 0) { mapUnknown.push(key); send({kind:"map-unknown", overload:"String", key:key}); }
+      p = Memory.alloc(8); p.writePointer(ptr(0)); // prevent null deref, logged above
+      out.writePointer(p); return out;
+    }
+    p.writeU32((p.readU32() + 1) >>> 0); out.writePointer(p); return out;
+  }, "pointer", ["pointer", "pointer", "pointer"]);
+  const wideFake = new NativeCallback(function(self, out, keyPtr) {
+    let key = ""; try { key = keyPtr.readUtf16String(); } catch(e) {}
+    let p = synthMapPointer(key);
+    if (p === null) {
+      if (key && mapUnknown.indexOf(key) < 0) { mapUnknown.push(key); send({kind:"map-unknown", overload:"wide", key:key}); }
+      p = Memory.alloc(8); p.writePointer(ptr(0));
+      out.writePointer(p); return out;
+    }
+    p.writeU32((p.readU32() + 1) >>> 0); out.writePointer(p); return out;
+  }, "pointer", ["pointer", "pointer", "pointer"]);
+  keep.push(strFake, wideFake);
+  Interceptor.replace(sci.base.add(0x2DD50), strFake);
+  Interceptor.replace(sci.base.add(0x2DDE0), wideFake);
+  if (verbose) send({kind:"installed", module:"HWKSciCal.dll", hooks:["synth-MapInfo(String)","synth-MapInfo(wide)"]});
+}
+
+function installCallerTrace() {
+  if (!verbose) return false;
+  const k = Process.findModuleByName("HWKKernal.dll");
+  if (!k || !k.base) return false;
+  const sites = {
+    "SetResultToViewEX":0x1911B3, "WriteRTF-A":0x191EAA, "WriteRTF-W":0x19264A,
+    "LoadSchemaXML-A":0x216C15, "LoadSchemaXML-B":0x216D0C, "CanOutputBook":0x2A75AD, "GetOutput":0x2AA2AD
+  };
+  const counts = Object.create(null);
+  for (const name in sites) {
+    try {
+      Interceptor.attach(k.base.add(sites[name]), { onEnter(args) {
+        const n = counts[name] = (counts[name] || 0) + 1;
+        if (n <= 3) send({kind:"caller-hit", site:name, n:n});
+      }});
+    } catch(e) { send({kind:"caller-hook-error", site:name, error:String(e)}); }
+  }
+  const entries = {"WriteRTF-A":0x191E00, "WriteRTF-W":0x1925A0, "CanOutputBook":0x2A7510, "GetOutput":0x2AA210};
+  for (const name in entries) {
+    try { Interceptor.attach(k.base.add(entries[name]), { onEnter(args) { if (name.startsWith("WriteRTF")) traceExport = true; send({kind:"export-entry", fn:name}); }}); }
+    catch(e) { send({kind:"export-hook-error", fn:name, error:String(e)}); }
+  }
+  try {
+    const crt = Process.findModuleByName("ucrtbase.dll");
+    for (const fnName of ["abort","_invalid_parameter_noinfo_noreturn","_invoke_watson","_CxxThrowException"]) {
+      const fp = crt ? crt.findExportByName(fnName) : null;
+      if (!fp) continue;
+      Interceptor.attach(fp, { onEnter(args) {
+        let bt=[]; try { bt=Thread.backtrace(this.context,Backtracer.ACCURATE).slice(0,14).map(function(a){const m=Process.findModuleByAddress(a);return m?m.name+"+"+a.sub(m.base).toString():a.toString();}); } catch(e){bt=["ERR:"+e];}
+        send({kind:"crt-fault", fn:fnName, bt:bt});
+      }});
+    }
+    send({kind:"installed", module:"ucrtbase.dll", hooks:["crt-fault-trace"]});
+  } catch(e) { send({kind:"crt-hook-error", error:String(e)}); }
+  try {
+    const vc = Process.findModuleByName("VCRUNTIME140.dll");
+    const throwFn = vc ? vc.findExportByName("_CxxThrowException") : null;
+    if (throwFn) Interceptor.attach(throwFn, { onEnter(args) {
+      let bt=[]; try { bt=Thread.backtrace(this.context,Backtracer.ACCURATE).slice(0,18).map(function(a){const m=Process.findModuleByAddress(a);return m?m.name+"+"+a.sub(m.base).toString():a.toString();}); } catch(e){bt=["ERR:"+e];}
+      let head=""; try { head=hexdump(args[0],{length:32,ansi:false}); } catch(e){}
+      send({kind:"cxx-throw", bt:bt, head:head});
+    }});
+    if (throwFn) send({kind:"installed", module:"VCRUNTIME140.dll", hooks:["cxx-throw-trace"]});
+  } catch(e) { send({kind:"cxx-hook-error", error:String(e)}); }
+  send({kind:"installed", module:"HWKKernal.dll", hooks:["MapInfo-caller-trace"]});
+  return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -287,18 +469,48 @@ function installNetShield() {
   return true;
 }
 
+function installDialogTrace() {
+  if (!verbose) return false;
+  const u = Process.findModuleByName("user32.dll");
+  if (!u) return false;
+  try {
+    for (const pair of [["MessageBoxW",true],["MessageBoxA",false],["MessageBoxIndirectW",null]]) {
+      const fp = u.findExportByName(pair[0]);
+      if (!fp) continue;
+      Interceptor.attach(fp, { onEnter(args) {
+        let text = "";
+        try {
+          if (pair[0] === "MessageBoxW") text = args[1].readUtf16String();
+          else if (pair[0] === "MessageBoxA") text = args[1].readUtf8String();
+          else {
+            // MSGBOXPARAMSW: lpszText is at +0x10
+            text = args[0].add(0x10).readPointer().readUtf16String();
+          }
+        } catch(e) { text = "ERR:" + e; }
+        let bt = [];
+        try { bt = Thread.backtrace(this.context, Backtracer.ACCURATE).slice(0,16).map(function(a){ const m=Process.findModuleByAddress(a); return m ? m.name+"+"+a.sub(m.base).toString() : a.toString(); }); } catch(e) { bt=["ERR:"+String(e)]; }
+        send({kind:"popup-trace", api:pair[0], text:text, bt:bt});
+      }});
+    }
+    send({kind:"installed", module:"user32.dll", hooks:["popup-trace"]});
+  } catch(e) { send({kind:"popup-hook-error", error:String(e)}); }
+  return true;
+}
+
 let done = false;
 const stages = {prop:false, sci:false, xw:false, net:false};
 function progress() {
   if (!stages.prop) stages.prop = installPropertyMap();
   const sci = Process.findModuleByName("HWKSciCal.dll");
   if (!stages.sci && sci && sci.base) {
-    installTransport(sci); installIdentityStubs(sci); stages.sci = true;
+    installTransport(sci); installIdentityStubs(sci); installSyntheticMap(sci); stages.sci = true;
   }
+  if (verbose && !stages.callers) stages.callers = installCallerTrace();
   if (!stages.xw) stages.xw = installXWallPresence();
   if (!stages.net) stages.net = installNetShield();
+  if (!stages.dialogs) stages.dialogs = installDialogTrace();
   if (stages.prop && stages.sci && stages.xw && stages.net && !done) {
-    done = true; send({kind:"ready", engine:"VirtualDog/5-synthetic", version:ENGINE_VERSION});
+    done = true; send({kind:"ready", engine:"VirtualDog/5-synthetic"});
   }
   return done;
 }
@@ -310,7 +522,7 @@ setTimeout(function(){ clearInterval(timer); if (!done) send({kind:"install-time
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="XWALL synthetic virtual dongle engine (no recorded replies)")
-    parser.add_argument("--version", action="version", version="xwall-synthetic-dog " + ENGINE_VERSION)
+    parser.add_argument("--version", action="version", version="XWall VirtualDog v5.5.26.0920 synthetic")
     parser.add_argument("--exe", required=True, help="original XWall.exe or XStrCal.exe path")
     parser.add_argument("--app-arg", action="append", default=[], help="optional argument passed to original app")
     parser.add_argument("--quiet", action="store_true")
@@ -328,7 +540,7 @@ def main() -> None:
         log.write(json.dumps(obj, ensure_ascii=False) + "\n"); log.flush()
         if not args.quiet: print(obj, flush=True)
 
-    emit({"kind": "launch", "exe": exe, "engine": "VirtualDog/5-synthetic", "version": ENGINE_VERSION, "python": sys.version.split()[0], "frida": frida.__version__, "recorded_dongle_bytes": False})
+    emit({"kind": "launch", "exe": exe, "engine": "VirtualDog/5-synthetic", "python": sys.version.split()[0], "frida": frida.__version__, "recorded_dongle_bytes": False})
     os.chdir(app_dir)
     device = frida.get_local_device()
     argv = [exe] + list(args.app_arg)
