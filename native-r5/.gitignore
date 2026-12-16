@@ -1,0 +1,21 @@
+# Never commit generated keys, wrapped CEKs, licenses, payloads or binaries
+build/
+dist/
+*.obj
+*.dll
+*.exe
+*.lib
+*.exp
+*.pdb
+*.pem
+*.key
+*.pfx
+*.xwlic
+*.xwlic.*
+*.inc
+vault*.json
+*-vault.json
+traces/
+analysis/
+tmp/
+__pycache__/

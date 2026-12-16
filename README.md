@@ -1,3 +1,5 @@
+> **新增原生 R5 实现（独立分支 `native-r5-fresh1201`）：** `native-r5/` 提供纯 C++ 单文件守护器、原生 Hook DLL 与 .NET 10 离线发行工具的脱敏源码。当前预览见 [native-r5/README.md](native-r5/README.md) 与 [native-r5/docs/VERIFICATION.md](native-r5/docs/VERIFICATION.md)。旧 `main` 的 Python/Frida 说明保留作历史基线。
+>
 # xwall-synthetic-dog · v5.5.26.0920
 
 面向 XWall/XStrCal 的**独立软件狗合成引擎**与**计算书彩色修复工具**。
