@@ -7,10 +7,10 @@ namespace XwForge;
 
 internal static class Program
 {
-    const int Iterations = 120000;
-    const int BodyLen = 160, SigLen = 256, TokenLen = BodyLen + SigLen;
-    static readonly byte[] KekSalt = Encoding.ASCII.GetBytes("XWALL-R5-KEK-01!");
-    static readonly byte[] PayloadAad = Encoding.ASCII.GetBytes("XWALL-R5-PAYLOAD-GCM-V1");
+    const int Iterations = 310000;
+    const int BodyLen = 160, SigLen = 512, TokenLen = BodyLen + SigLen;
+    static readonly byte[] KekSalt = Encoding.ASCII.GetBytes("XWALL-R6-KDF-SALT|");
+    static readonly byte[] PayloadAad = Encoding.ASCII.GetBytes("XWALL-R6-PAYLOAD-GCM-V1");
     sealed class Vault
     {
         public int Version { get; set; } = 1;
@@ -22,23 +22,18 @@ internal static class Program
     }
     static byte[] Unhex(string s) => Convert.FromHexString(s.Replace("-", "").Trim());
     static string Hex(byte[] b) => Convert.ToHexString(b).ToLowerInvariant();
-    static byte[] WrappedKey(byte[] machineDigest, byte[] cek, byte[] nonce, byte[] aad, out byte[] tag)
-    {
-        var kek = Rfc2898DeriveBytes.Pbkdf2(machineDigest, KekSalt, Iterations, HashAlgorithmName.SHA256, 32);
-        try { var wrapped = new byte[32]; tag = new byte[16]; using var g = new AesGcm(kek, 16); g.Encrypt(nonce, cek, wrapped, tag, aad); return wrapped; }
-        finally { CryptographicOperations.ZeroMemory(kek); }
-    }
+    static byte[] MachineKek(byte[] machine, byte[] licenseId, byte[] payloadId, out byte[] salt){ using var hs=SHA256.Create(); salt=hs.ComputeHash(KekSalt.Concat(licenseId).Concat(payloadId).Concat(machine).ToArray()); return Rfc2898DeriveBytes.Pbkdf2(machine,salt,Iterations,HashAlgorithmName.SHA512,32); } static byte[] WrappedKey(byte[] machineDigest, byte[] cek, byte[] nonce, byte[] aad, byte[] licenseId, byte[] payloadId, out byte[] tag){ var kek=MachineKek(machineDigest,licenseId,payloadId,out _); try{var wrapped=new byte[32];tag=new byte[16];using var g=new AesGcm(kek,16);g.Encrypt(nonce,cek,wrapped,tag,aad);return wrapped;}finally{CryptographicOperations.ZeroMemory(kek);} }
     static byte[] MakeHeader(DateTimeOffset issued, DateTimeOffset notBefore, DateTimeOffset expires, byte[] licenseId, byte[] machineDigest, byte[] nonce, byte[] wrapped, byte[] tag, byte[] payloadId)
     {
-        var h = new byte[BodyLen]; Encoding.ASCII.GetBytes("XWL5").CopyTo(h, 0);
-        BinaryPrimitives.WriteUInt16LittleEndian(h.AsSpan(4), 1); BinaryPrimitives.WriteUInt16LittleEndian(h.AsSpan(6), 1);
+        var h = new byte[BodyLen]; Encoding.ASCII.GetBytes("XWL6").CopyTo(h, 0);
+        BinaryPrimitives.WriteUInt16LittleEndian(h.AsSpan(4), 2); BinaryPrimitives.WriteUInt16LittleEndian(h.AsSpan(6), 1);
         BinaryPrimitives.WriteInt64LittleEndian(h.AsSpan(8), issued.ToUnixTimeSeconds()); BinaryPrimitives.WriteInt64LittleEndian(h.AsSpan(16), notBefore.ToUnixTimeSeconds()); BinaryPrimitives.WriteInt64LittleEndian(h.AsSpan(24), expires.ToUnixTimeSeconds());
         licenseId.CopyTo(h, 32); machineDigest.CopyTo(h, 48); nonce.CopyTo(h, 80); wrapped.CopyTo(h, 92); tag.CopyTo(h, 124); payloadId.CopyTo(h, 140); return h;
     }
     static byte[] WrapAad(byte[] header) { var a = new byte[68]; header.AsSpan(0, 48).CopyTo(a); header.AsSpan(140, 20).CopyTo(a.AsSpan(48)); return a; }
     static byte[] WrapPublic(RSA rsa)
     {
-        var p = rsa.ExportParameters(false); if (p.Exponent is null || p.Modulus is null) throw new Exception("public parameters missing"); int bits = p.Modulus.Length * 8; if (bits != 2048) throw new Exception("expected RSA-2048");
+        var p = rsa.ExportParameters(false); if (p.Exponent is null || p.Modulus is null) throw new Exception("public parameters missing"); int bits = p.Modulus.Length * 8; if (bits != 4096) throw new Exception("expected RSA-4096");
         var o = new byte[24 + p.Exponent.Length + p.Modulus.Length]; using var ms = new MemoryStream(o); using var w = new BinaryWriter(ms, Encoding.UTF8, true);
         w.Write((uint)0x31415352); w.Write((uint)bits); w.Write((uint)p.Exponent.Length); w.Write((uint)p.Modulus.Length); w.Write(0u); w.Write(0u); w.Write(p.Exponent); w.Write(p.Modulus); w.Flush(); return o;
     }
@@ -50,7 +45,7 @@ internal static class Program
     static int Init(string payloadPath, string genDir, string vaultPath)
     {
         var payload = File.ReadAllBytes(payloadPath); if (payload.Length < 1 || payload.Length > 16 * 1024 * 1024) throw new Exception("payload size");
-        using var rsa = RSA.Create(2048); var cek = RandomNumberGenerator.GetBytes(32); var nonce = RandomNumberGenerator.GetBytes(12); var tag = new byte[16]; var ct = new byte[payload.Length]; using(var g = new AesGcm(cek,16)) g.Encrypt(nonce, payload, ct, tag, PayloadAad);
+        using var rsa = RSA.Create(4096); var cek = RandomNumberGenerator.GetBytes(32); var nonce = RandomNumberGenerator.GetBytes(12); var tag = new byte[16]; var ct = new byte[payload.Length]; using(var g = new AesGcm(cek,16)) g.Encrypt(nonce, payload, ct, tag, PayloadAad);
         var payloadId = SHA256.HashData(ct)[..16]; var sha = SHA256.HashData(payload); var blob = new byte[12 + 16 + ct.Length]; nonce.CopyTo(blob,0); tag.CopyTo(blob,12); ct.CopyTo(blob,28);
         Directory.CreateDirectory(genDir); File.WriteAllText(Path.Combine(genDir,"payload_blob.inc"), CppBytes("kEncryptedPayload", blob) + "static constexpr unsigned int kEncryptedPayloadLen = " + blob.Length + "u;\n");
         var pub = WrapPublic(rsa); File.WriteAllText(Path.Combine(genDir,"public_key.inc"), CppBytes("kIssuerPublicBlob", pub) + "static constexpr unsigned int kIssuerPublicBlobLen = " + pub.Length + "u;\nstatic const unsigned char kPayloadId[16] = {" + string.Join(",", payloadId.Select(x=>"0x"+x.ToString("x2"))) + "};\n");
@@ -59,7 +54,7 @@ internal static class Program
     }
     static int ImportExisting(string keyPath, string payloadPath, string genDir, string vaultPath)
     {
-        using var rsa = RSA.Create(); rsa.ImportFromPem(File.ReadAllText(keyPath)); if (rsa.KeySize != 2048) throw new Exception("existing key must be RSA-2048");
+        using var rsa = RSA.Create(); rsa.ImportFromPem(File.ReadAllText(keyPath)); if (rsa.KeySize != 4096) throw new Exception("existing key must be RSA-4096");
         var payload = File.ReadAllBytes(payloadPath); if (payload.Length < 1 || payload.Length > 16 * 1024 * 1024) throw new Exception("payload size");
         var cek = RandomNumberGenerator.GetBytes(32); var nonce = RandomNumberGenerator.GetBytes(12); var tag = new byte[16]; var ct = new byte[payload.Length]; using(var g = new AesGcm(cek,16)) g.Encrypt(nonce, payload, ct, tag, PayloadAad);
         var payloadId = SHA256.HashData(ct)[..16]; var sha = SHA256.HashData(payload); var blob = new byte[28 + ct.Length]; nonce.CopyTo(blob,0); tag.CopyTo(blob,12); ct.CopyTo(blob,28);
@@ -71,9 +66,9 @@ internal static class Program
     static int Issue(string vaultPath, string machineHex, int days, string outPath, string? externalKeyPem = null)
     {
         var v = JsonSerializer.Deserialize<Vault>(File.ReadAllText(vaultPath)) ?? throw new Exception("vault unreadable"); var machine = Unhex(machineHex); if (machine.Length != 32) throw new Exception("machine digest must be 32 bytes");
-        using var rsa = RSA.Create(); if(externalKeyPem!=null){rsa.ImportFromPem(File.ReadAllText(externalKeyPem));}else{if(string.IsNullOrEmpty(v.PrivatePkcs8))throw new Exception("vault has no dev private key; use issue-with-key with existing SMHS private PEM");rsa.ImportPkcs8PrivateKey(Convert.FromBase64String(v.PrivatePkcs8),out int read);if(read<=0)throw new Exception("vault key invalid");} if(rsa.KeySize != 2048) throw new Exception("issuer key must be RSA-2048");
+        using var rsa = RSA.Create(); if(externalKeyPem!=null){rsa.ImportFromPem(File.ReadAllText(externalKeyPem));}else{if(string.IsNullOrEmpty(v.PrivatePkcs8))throw new Exception("vault has no dev private key; use issue-with-key with existing SMHS private PEM");rsa.ImportPkcs8PrivateKey(Convert.FromBase64String(v.PrivatePkcs8),out int read);if(read<=0)throw new Exception("vault key invalid");} if(rsa.KeySize != 4096) throw new Exception("issuer key must be RSA-4096");
         var now = DateTimeOffset.UtcNow; var nonce = RandomNumberGenerator.GetBytes(12); var licenseId = RandomNumberGenerator.GetBytes(16); var payloadId = Unhex(v.PayloadId);
-        var zero = new byte[32]; var expiry = now.AddDays(days); var dummy = MakeHeader(now, now, expiry, licenseId, machine, nonce, zero, new byte[16], payloadId); var aad = WrapAad(dummy); var cek = Unhex(v.Cek); var wrapped = WrappedKey(machine, cek, nonce, aad, out var tag); var header = MakeHeader(now, now, expiry, licenseId, machine, nonce, wrapped, tag, payloadId); var sig = rsa.SignData(header, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1); if (sig.Length != SigLen) throw new Exception("signature length"); var token = new byte[TokenLen]; header.CopyTo(token,0); sig.CopyTo(token,BodyLen); Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outPath))!); File.WriteAllBytes(outPath, token); Console.WriteLine("ISSUE_OK license_id="+Hex(licenseId)+" machine="+Hex(machine)[..12]+"... expires="+now.AddDays(days).ToString("O")+" bytes="+token.Length); return 0;
+        var zero = new byte[32]; var expiry = now.AddDays(days); var dummy = MakeHeader(now, now, expiry, licenseId, machine, nonce, zero, new byte[16], payloadId); var aad = WrapAad(dummy); var cek = Unhex(v.Cek); var wrapped = WrappedKey(machine, cek, nonce, aad, licenseId, payloadId, out var tag); var header = MakeHeader(now, now, expiry, licenseId, machine, nonce, wrapped, tag, payloadId); var sig = rsa.SignData(header, HashAlgorithmName.SHA512, RSASignaturePadding.Pss); if (sig.Length != SigLen) throw new Exception("signature length"); var token = new byte[TokenLen]; header.CopyTo(token,0); sig.CopyTo(token,BodyLen); Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outPath))!); File.WriteAllBytes(outPath, token); Console.WriteLine("ISSUE_OK license_id="+Hex(licenseId)+" machine="+Hex(machine)[..12]+"... expires="+now.AddDays(days).ToString("O")+" bytes="+token.Length); return 0;
     }
     static int Main(string[] args)
     {

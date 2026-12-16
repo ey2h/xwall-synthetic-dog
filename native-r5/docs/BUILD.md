@@ -1,41 +1,48 @@
 # 构建说明
 
-以下命令仅示意流程，路径均使用占位符。需要 x64 Native Tools、MSVC v143、Windows SDK 和 .NET SDK 10。不得把外部私钥、生成的 vault、许可证或明文DLL提交到 Git。
+以下为流程示意。需要x64 MSVC v143/Windows SDK、.NET SDK 10（Forge和WinForms算号器）。**私钥、vault、CEK、许可证、生成的.inc、DLL与EXE绝不提交到Git。**
 
 ```powershell
 $Root = '<repo>\native-r5'
-$IssuerPrivate = '<external-existing-rsa2048-private.pem>'
+$IssuerPrivate = '<外部RSA-4096私钥.pem>'
 New-Item -ItemType Directory -Force $Root\build\native,$Root\build\stage\generated,$Root\dist | Out-Null
 
-# 1. 编译原生 Hook DLL（发布时不附此明文DLL）
-cl /nologo /O2 /MT /DUNICODE /D_UNICODE /LD `
+# 1. 原生Hook。公开源码的日期数组是占位模式；私有发行构建在隔离副本中替换部署参数。
+cl /nologo /LD /O2 /MT /EHsc /utf-8 /std:c++17 /DUNICODE /D_UNICODE `
   $Root\src\hook_native.cpp /Fo:$Root\build\native\hook.obj /Fe:$Root\build\native\xwhook.dll `
-  /link /NOLOGO
+  /link /NOLOGO user32.lib
 
-# 2. 构建离线发行工具
+# 2. 发行工具
 dotnet build $Root\forge\XwForge.csproj -c Release
 
-# 3. 用既有发行私钥加密原生Hook载荷。genDir 的父目录用于编译时 include。
+# 3. 外部RSA-4096私钥封装Hook：输出payload_blob.inc/public_key.inc并创建含CEK的私有vault
 dotnet run --project $Root\forge\XwForge.csproj -c Release --no-build -- `
   import-key $IssuerPrivate $Root\build\native\xwhook.dll `
-  $Root\build\stage\generated $Root\build\sensitive\vault.json
+  $Root\build\stage\generated $Root\build\private\vault.json
 
-# 4. 编译单文件守护器（/I 指向包含 generated 子目录的 stage）
-cl /nologo /O2 /MT /std:c++17 /DUNICODE /D_UNICODE `
-  /I $Root\build\stage $Root\src\xwall_guardian.cpp `
-  /Fo:$Root\build\guardian.obj /Fe:$Root\dist\xwall-guardian.exe /link /NOLOGO
+# 4. 守护器。必须把stage和src加入include搜索路径。
+cl /nologo /O2 /MT /EHsc /utf-8 /std:c++17 /DUNICODE /D_UNICODE `
+  /I $Root\build\stage /I $Root\src $Root\src\xwall_guardian.cpp `
+  /Fo:$Root\build\guardian.obj /Fe:$Root\dist\xwall-guardian.exe /link /NOLOGO /SUBSYSTEM:CONSOLE
 
-# 5. 本机签发；machine-code 输出为32字节hex机器摘要
+# 5. 可选：发行端单文件WinForms算号器
+dotnet publish $Root\keygen-gui\XwKeygenGui.csproj -c Release -r win-x64 --self-contained false `
+  -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o $Root\dist-issuer
+
+# 6. 为指定机器签发XWL6许可证
 $Machine = (& $Root\dist\xwall-guardian.exe machine-code).Trim()
 dotnet run --project $Root\forge\XwForge.csproj -c Release --no-build -- `
-  issue-with-key $Root\build\sensitive\vault.json $IssuerPrivate $Machine 365 `
-  $Root\dist\local.xwlic
+  issue-with-key $Root\build\private\vault.json $IssuerPrivate $Machine 365 $Root\dist\machine.xwlic
 
-# 6. 离线验证载荷授权与运行
-& $Root\dist\xwall-guardian.exe verify --license $Root\dist\local.xwlic`
+# 7. 离线核对
+& $Root\dist\xwall-guardian.exe verify --license $Root\dist\machine.xwlic
 ```
 
-- `import-key` 接受 RSA-2048 的未加密 PKCS#8 或 PKCS#1 PEM；它读取现有私钥而不写入 vault 的 `PrivatePkcs8`。
-- 产物 `vault.json` 含 CEK 等签发机密，仍应作为机密材料保管。
-- 正式EXE本身可通用分发；每个机器用 `issue-with-key` 单独签发许可证，私钥始终留在发行方。
-- `XW_R5_TRACE=<path>` 仅用于本地调试日志；不设置时不写文件。
+## 要点
+
+- `import-key`要求RSA-4096，读取外部私钥但不写入vault的`PrivatePkcs8`；它输出新的随机CEK和密文Hook载荷。
+- `issue-with-key`每次生成新随机licenseId、nonce并重新封装CEK；许可证与机器摘要、payloadId和有效期绑定。
+- `vault.json`含CEK与载荷ID，是签发机密，不能交付目标机器。
+- `keygen-gui`只包含签发逻辑与UI源码；运行时读取发行方提供的vault和外部私钥路径，不内嵌密钥。
+- 公开版`hook_native.cpp`的日期清理数组是占位值。真实部署的私有清除模式由构建方私下配置，不得把任何真实到期记录、实物编码、序列号、原始应答写回仓库。
+- `XW_R5_TRACE=<path>`仅为本地调试日志开关；不设置时不写文件，日志不得提交。

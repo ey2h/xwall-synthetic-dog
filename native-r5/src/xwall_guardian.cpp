@@ -11,15 +11,24 @@
 #include <cstring>
 #include <algorithm>
 #include <tlhelp32.h>
+#include <thread>
+#include <atomic>
+#include <shellapi.h>
+#include <shlobj.h>
 #pragma comment(lib,"bcrypt.lib")
 #pragma comment(lib,"advapi32.lib")
+#pragma comment(lib,"shell32.lib")
+#pragma comment(lib,"ole32.lib")
+#pragma comment(lib,"user32.lib")
+#pragma comment(lib,"gdi32.lib")
+#pragma comment(lib,"comdlg32.lib")
 #include "generated\public_key.inc"
 #include "generated\payload_blob.inc"
 namespace {
-constexpr uint32_t kIterations=120000;
-constexpr size_t kBody=160,kSig=256,kToken=416;
-const unsigned char kKekSalt[16]={'X','W','A','L','L','-','R','5','-','K','E','K','-','0','1','!'};
-const char kPayloadAad[]="XWALL-R5-PAYLOAD-GCM-V1";
+constexpr uint32_t kIterations=310000;
+constexpr size_t kBody=160,kSig=512,kToken=672;
+const char kKdfLabel[]="XWALL-R6-KDF-SALT|";
+const char kPayloadAad[]="XWALL-R6-PAYLOAD-GCM-V1";
 bool ntok(NTSTATUS s){return (LONG)s>=0;}
 std::wstring wide(std::string_view s){return std::wstring(s.begin(),s.end());}
 std::string hex(const unsigned char* p,size_t n){static const char d[]="0123456789abcdef";std::string s;s.resize(n*2);for(size_t i=0;i<n;i++){s[2*i]=d[p[i]>>4];s[2*i+1]=d[p[i]&15];}return s;}
@@ -48,43 +57,49 @@ bool aesGcm(bool enc,const unsigned char key[32],const unsigned char* nonce,size
  }
  BCryptCloseAlgorithmProvider(alg,0);return ok;
 }
+bool sha512(const unsigned char* data,size_t len,unsigned char out[64]){
+ BCRYPT_ALG_HANDLE a=nullptr;BCRYPT_HASH_HANDLE h=nullptr;bool ok=false;if(ntok(BCryptOpenAlgorithmProvider(&a,BCRYPT_SHA512_ALGORITHM,nullptr,0))){if(ntok(BCryptCreateHash(a,&h,nullptr,0,nullptr,0,0))){if(ntok(BCryptHashData(h,(PUCHAR)data,(ULONG)len,0))&&ntok(BCryptFinishHash(h,out,64,0)))ok=true;BCryptDestroyHash(h);}BCryptCloseAlgorithmProvider(a,0);}return ok;
+}
 bool verifyRsaSha256(const unsigned char* msg,size_t n,const unsigned char* sig){
- unsigned char hash[32];if(!sha256(msg,n,hash))return false;BCRYPT_ALG_HANDLE alg=nullptr;BCRYPT_KEY_HANDLE key=nullptr;bool ok=false;
- if(ntok(BCryptOpenAlgorithmProvider(&alg,BCRYPT_RSA_ALGORITHM,MS_PRIMITIVE_PROVIDER,0))){if(ntok(BCryptImportKeyPair(alg,nullptr,BCRYPT_RSAPUBLIC_BLOB,&key,(PUCHAR)kIssuerPublicBlob,kIssuerPublicBlobLen,0))){BCRYPT_PKCS1_PADDING_INFO pad{};pad.pszAlgId=BCRYPT_SHA256_ALGORITHM;ok=ntok(BCryptVerifySignature(key,&pad,hash,32,(PUCHAR)sig,kSig,BCRYPT_PAD_PKCS1));BCryptDestroyKey(key);}BCryptCloseAlgorithmProvider(alg,0);}return ok;
+ unsigned char hash[64];if(!sha512(msg,n,hash))return false;BCRYPT_ALG_HANDLE alg=nullptr;BCRYPT_KEY_HANDLE key=nullptr;bool ok=false;
+ if(ntok(BCryptOpenAlgorithmProvider(&alg,BCRYPT_RSA_ALGORITHM,MS_PRIMITIVE_PROVIDER,0))){if(ntok(BCryptImportKeyPair(alg,nullptr,BCRYPT_RSAPUBLIC_BLOB,&key,(PUCHAR)kIssuerPublicBlob,kIssuerPublicBlobLen,0))){BCRYPT_PSS_PADDING_INFO pss{};pss.pszAlgId=BCRYPT_SHA512_ALGORITHM;pss.cbSalt=64;ok=ntok(BCryptVerifySignature(key,&pss,hash,64,(PUCHAR)sig,kSig,BCRYPT_PAD_PSS));BCryptDestroyKey(key);}BCryptCloseAlgorithmProvider(alg,0);}return ok;
 }
 uint16_t u16(const unsigned char*p){return (uint16_t)(p[0]|(p[1]<<8));}
 uint64_t u64(const unsigned char*p){uint64_t x=0;for(int i=0;i<8;i++)x|=(uint64_t)p[i]<<(8*i);return x;}
 bool unwrapCek(const std::vector<unsigned char>& tok,const unsigned char machine[32],unsigned char cek[32]){
- unsigned char aad[68];std::memcpy(aad,tok.data(),48);std::memcpy(aad+48,tok.data()+140,20);
+ unsigned char aad[68];std::memcpy(aad,tok.data(),48);std::memcpy(aad+48,tok.data()+140,20);std::vector<unsigned char> sb;size_t ll=strlen(kKdfLabel);sb.insert(sb.end(),(const unsigned char*)kKdfLabel,(const unsigned char*)kKdfLabel+ll);sb.insert(sb.end(),tok.data()+32,tok.data()+48);sb.insert(sb.end(),tok.data()+140,tok.data()+156);sb.insert(sb.end(),machine,machine+32);unsigned char salt[32];if(!sha256(sb.data(),sb.size(),salt))return false;
  unsigned char wrapped[32];std::memcpy(wrapped,tok.data()+92,32);unsigned char tag[16];std::memcpy(tag,tok.data()+124,16);
- BCRYPT_ALG_HANDLE alg=nullptr;bool ok=false;if(ntok(BCryptOpenAlgorithmProvider(&alg,BCRYPT_SHA256_ALGORITHM,nullptr,BCRYPT_ALG_HANDLE_HMAC_FLAG))){unsigned char kek[32];if(ntok(BCryptDeriveKeyPBKDF2(alg,(PUCHAR)machine,32,(PUCHAR)kKekSalt,sizeof(kKekSalt),kIterations,kek,32,0))){ok=aesGcm(false,kek,tok.data()+80,12,aad,68,wrapped,32,cek,tag);SecureZeroMemory(kek,32);}BCryptCloseAlgorithmProvider(alg,0);}return ok;
+ BCRYPT_ALG_HANDLE alg=nullptr;bool ok=false;if(ntok(BCryptOpenAlgorithmProvider(&alg,BCRYPT_SHA512_ALGORITHM,nullptr,BCRYPT_ALG_HANDLE_HMAC_FLAG))){unsigned char kek[32];if(ntok(BCryptDeriveKeyPBKDF2(alg,(PUCHAR)machine,32,salt,32,kIterations,kek,32,0))){ok=aesGcm(false,kek,tok.data()+80,12,aad,68,wrapped,32,cek,tag);SecureZeroMemory(kek,32);}BCryptCloseAlgorithmProvider(alg,0);}return ok;
 }
 int fail(const char* code){std::fprintf(stderr,"LICENSE_DENIED %s\n",code);return 2;}
 }
 namespace {
-int engineFail(const char* c){std::fprintf(stderr,"ENGINE_DENIED %s\n",c);return 3;}
+thread_local const char* g_engineError=nullptr;
+int engineFail(const char* c){g_engineError=c;std::fprintf(stderr,"ENGINE_DENIED %s\n",c);return 3;}
 bool dumpFile(const std::wstring& path,const unsigned char*data,size_t len){HANDLE h=CreateFileW(path.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_TEMPORARY|FILE_FLAG_WRITE_THROUGH,nullptr);if(h==INVALID_HANDLE_VALUE)return false;DWORD wr=0;bool ok=WriteFile(h,data,(DWORD)len,&wr,nullptr)&&wr==len;FlushFileBuffers(h);CloseHandle(h);if(!ok)DeleteFileW(path.c_str());return ok;}
 DWORD findModule(DWORD pid,const wchar_t* target){for(int tries=0;tries<400;tries++){HANDLE snap=CreateToolhelp32Snapshot(TH32CS_SNAPMODULE|TH32CS_SNAPMODULE32,pid);if(snap!=INVALID_HANDLE_VALUE){MODULEENTRY32W me{};me.dwSize=sizeof(me);if(Module32FirstW(snap,&me)){do{if(_wcsicmp(me.szModule,target)==0){DWORD base=(DWORD)(uintptr_t)me.modBaseAddr;CloseHandle(snap);return base;}}while(Module32NextW(snap,&me));}CloseHandle(snap);}Sleep(25);}return 0;}
-int runEngine(const std::vector<unsigned char>& payload,const char* exeArg,unsigned long smokeMs){
+int runEngine(const std::vector<unsigned char>& payload,const std::wstring& exe,unsigned long smokeMs,HWND notifyWnd=nullptr,WPARAM notifyKind=0){
  if(payload.size()<2||payload[0]!='M'||payload[1]!='Z')return engineFail("DECRYPTED_PAYLOAD_NOT_PE");
  wchar_t temp[MAX_PATH];DWORD tn=GetTempPathW(MAX_PATH,temp);if(tn==0||tn>=MAX_PATH)return engineFail("TEMP_PATH");std::wstring dllPath=std::wstring(temp,tn)+L"xwr5_"+std::to_wstring(GetCurrentProcessId())+L"_"+std::to_wstring(GetTickCount64())+L".dll";if(!dumpFile(dllPath,payload.data(),payload.size()))return engineFail("STAGING_WRITE");
- std::wstring exe=wide(exeArg);size_t slash=exe.find_last_of(L"\\/");std::wstring workdir=slash==std::wstring::npos?L".":exe.substr(0,slash);std::wstring cmd=L"\""+exe+L"\"";STARTUPINFOW si{};si.cb=sizeof(si);PROCESS_INFORMATION pi{};if(!CreateProcessW(exe.c_str(),cmd.data(),nullptr,nullptr,FALSE,0,nullptr,workdir.c_str(),&si,&pi)){DeleteFileW(dllPath.c_str());return engineFail("TARGET_CREATE");}
+ size_t slash=exe.find_last_of(L"\\/");std::wstring workdir=slash==std::wstring::npos?L".":exe.substr(0,slash);std::wstring cmd=L"\""+exe+L"\"";STARTUPINFOW si{};si.cb=sizeof(si);PROCESS_INFORMATION pi{};if(!CreateProcessW(exe.c_str(),cmd.data(),nullptr,nullptr,FALSE,0,nullptr,workdir.c_str(),&si,&pi)){DeleteFileW(dllPath.c_str());return engineFail("TARGET_CREATE");}
  DWORD base=findModule(pi.dwProcessId,L"HWKSciCal.dll");if(!base){TerminateProcess(pi.hProcess,1);DeleteFileW(dllPath.c_str());CloseHandle(pi.hThread);CloseHandle(pi.hProcess);return engineFail("TARGET_MODULE_TIMEOUT");}
  size_t bytes=(dllPath.size()+1)*sizeof(wchar_t);void*remote=VirtualAllocEx(pi.hProcess,nullptr,bytes,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);if(!remote||!WriteProcessMemory(pi.hProcess,remote,dllPath.c_str(),bytes,nullptr)){TerminateProcess(pi.hProcess,1);DeleteFileW(dllPath.c_str());CloseHandle(pi.hThread);CloseHandle(pi.hProcess);return engineFail("REMOTE_PATH_WRITE");}
  HMODULE k32=GetModuleHandleW(L"kernel32.dll");FARPROC loadAddr=GetProcAddress(k32,"LoadLibraryW");HANDLE th=CreateRemoteThread(pi.hProcess,nullptr,0,(LPTHREAD_START_ROUTINE)loadAddr,remote,0,nullptr);if(!th){TerminateProcess(pi.hProcess,1);DeleteFileW(dllPath.c_str());CloseHandle(pi.hThread);CloseHandle(pi.hProcess);return engineFail("REMOTE_THREAD");}
  WaitForSingleObject(th,10000);DWORD exitCode=0;GetExitCodeThread(th,&exitCode);CloseHandle(th);VirtualFreeEx(pi.hProcess,remote,0,MEM_RELEASE);BOOL del=DeleteFileW(dllPath.c_str());if(exitCode==0||exitCode==STILL_ACTIVE){TerminateProcess(pi.hProcess,1);CloseHandle(pi.hThread);CloseHandle(pi.hProcess);return engineFail("LOADLIBRARY_FAILED");}
- std::printf("ENGINE_OK pid=%lu module=0x%lx engine_base=0x%lx staged_file_deleted=%s\n",pi.dwProcessId,(unsigned long)base,(unsigned long)exitCode,del?"yes":"pending");std::fflush(stdout);
+ std::printf("ENGINE_OK pid=%lu module=0x%lx engine_base=0x%lx staged_file_deleted=%s\n",pi.dwProcessId,(unsigned long)base,(unsigned long)exitCode,del?"yes":"pending");std::fflush(stdout);if(notifyWnd)PostMessageW(notifyWnd,WM_APP+101,notifyKind,(LPARAM)pi.dwProcessId);
  if(smokeMs){Sleep(smokeMs);TerminateProcess(pi.hProcess,0);WaitForSingleObject(pi.hProcess,3000);}
  else WaitForSingleObject(pi.hProcess,INFINITE);
  DWORD targetExit=0;GetExitCodeProcess(pi.hProcess,&targetExit);CloseHandle(pi.hThread);CloseHandle(pi.hProcess);for(int i=0;i<20;i++){if(DeleteFileW(dllPath.c_str())||GetLastError()==ERROR_FILE_NOT_FOUND)break;Sleep(100);}return 0;
 }
+#include "xwall_gui.h"
 }
 int main(int argc,char**argv){
  SetConsoleOutputCP(CP_UTF8);unsigned char machine[32];if(!machineDigest(machine)){return fail("MACHINE_ID_UNAVAILABLE");}
+ if(argc==1){HWND cw=GetConsoleWindow();if(cw){DWORD cp[4]{};if(GetConsoleProcessList(cp,4)==1)FreeConsole();}return guiSingleInstanceMain(machine);}
  if(argc==2&&std::string_view(argv[1])=="machine-code"){std::printf("%s\n",hex(machine,32).c_str());SecureZeroMemory(machine,32);return 0;}
- bool runMode=false;const char* exeArg=nullptr;unsigned long smokeMs=0;if(argc>=6&&std::string_view(argv[1])=="run"&&std::string_view(argv[2])=="--license"&&std::string_view(argv[4])=="--exe"){runMode=true;exeArg=argv[5];if(argc==8&&std::string_view(argv[6])=="--smoke-ms")smokeMs=std::strtoul(argv[7],nullptr,10);else if(argc!=6){std::fprintf(stderr,"usage: run --license FILE --exe TARGET [--smoke-ms N]\n");return 64;}}else if(argc!=4||std::string_view(argv[1])!="verify"||std::string_view(argv[2])!="--license"){std::fprintf(stderr,"usage: machine-code | verify --license FILE | run --license FILE --exe TARGET [--smoke-ms N]\n");return 64;}
+ bool runMode=false;std::wstring exeArg;unsigned long smokeMs=0;if(argc>=6&&std::string_view(argv[1])=="run"&&std::string_view(argv[2])=="--license"&&std::string_view(argv[4])=="--exe"){runMode=true;exeArg=wide(argv[5]);if(argc==8&&std::string_view(argv[6])=="--smoke-ms")smokeMs=std::strtoul(argv[7],nullptr,10);else if(argc!=6){std::fprintf(stderr,"usage: run --license FILE --exe TARGET [--smoke-ms N]\n");return 64;}}else if(argc!=4||std::string_view(argv[1])!="verify"||std::string_view(argv[2])!="--license"){std::fprintf(stderr,"usage: machine-code | verify --license FILE | run --license FILE --exe TARGET [--smoke-ms N]\n");return 64;}
  FILE*f=nullptr;if(_wfopen_s(&f,(wide(argv[3])+L"").c_str(),L"rb")!=0||!f)return fail("LICENSE_MISSING");std::vector<unsigned char>tok(kToken+1);size_t got=std::fread(tok.data(),1,tok.size(),f);std::fclose(f);if(got!=kToken)return fail("LICENSE_SIZE");
- if(std::memcmp(tok.data(),"XWL5",4)!=0||u16(tok.data()+4)!=1||u16(tok.data()+6)!=1)return fail("LICENSE_FORMAT");
+ if(std::memcmp(tok.data(),"XWL6",4)!=0||u16(tok.data()+4)!=2||u16(tok.data()+6)!=1)return fail("LICENSE_FORMAT");
  if(!eqconst(machine,tok.data()+48,32)){SecureZeroMemory(machine,32);return fail("MACHINE_MISMATCH");}
  if(!eqconst(tok.data()+140,kPayloadId,16))return fail("PAYLOAD_ID_MISMATCH");
  if(!verifyRsaSha256(tok.data(),kBody,tok.data()+kBody))return fail("SIGNATURE_INVALID");
