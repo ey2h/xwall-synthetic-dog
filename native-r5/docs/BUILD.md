@@ -20,10 +20,10 @@ dotnet run --project $Root\forge\XwForge.csproj -c Release --no-build -- `
   import-key $IssuerPrivate $Root\build\native\xwhook.dll `
   $Root\build\stage\generated $Root\build\private\vault.json
 
-# 4. 守护器。必须把stage和src加入include搜索路径。
-cl /nologo /O2 /MT /EHsc /utf-8 /std:c++17 /DUNICODE /D_UNICODE `
-  /I $Root\build\stage /I $Root\src $Root\src\xwall_guardian.cpp `
-  /Fo:$Root\build\guardian.obj /Fe:$Root\dist\xwall-guardian.exe /link /NOLOGO /SUBSYSTEM:CONSOLE
+# 4. 守护器。必须把stage和src加入include搜索路径，并嵌入 requireAdministrator 清单（原厂EXE需要提升令牌）。
+rc /nologo /fo $Root\build\app.res $Root\src\app.manifest
+cl /nologo /O2 /MT /EHsc /utf-8 /std:c++17 /DUNICODE /D_UNICODE /I $Root\build\stage /I $Root\src $Root\src\xwall_guardian.cpp $Root\build\app.res /Fo:$Root\build\guardian.obj /Fe:$Root\dist\xwall-guardian.exe /link /NOLOGO /SUBSYSTEM:CONSOLE
+# 启动GUI时会请求UAC管理员令牌；CLI的machine-code/verify同样受清单约束。
 
 # 5. 可选：发行端单文件WinForms算号器
 dotnet publish $Root\keygen-gui\XwKeygenGui.csproj -c Release -r win-x64 --self-contained false `
@@ -46,3 +46,4 @@ dotnet run --project $Root\forge\XwForge.csproj -c Release --no-build -- `
 - `keygen-gui`只包含签发逻辑与UI源码；运行时读取发行方提供的vault和外部私钥路径，不内嵌密钥。
 - 公开版`hook_native.cpp`的日期清理数组是占位值。真实部署的私有清除模式由构建方私下配置，不得把任何真实到期记录、实物编码、序列号、原始应答写回仓库。
 - `XW_R5_TRACE=<path>`仅为本地调试日志开关；不设置时不写文件，日志不得提交。
+
