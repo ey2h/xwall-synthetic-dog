@@ -1,103 +1,64 @@
-> **新增原生 R5 实现（独立分支 `native-r5-fresh1201`）：** `native-r5/` 提供纯 C++ 单文件守护器、原生 Hook DLL 与 .NET 10 离线发行工具的脱敏源码。当前预览见 [native-r5/README.md](native-r5/README.md) 与 [native-r5/docs/VERIFICATION.md](native-r5/docs/VERIFICATION.md)。旧 `main` 的 Python/Frida 说明保留作历史基线。
->
-# xwall-synthetic-dog · v5.5.26.0920
+# XWALL Native R5 · 原生单文件虚拟狗研究实现
 
-面向 XWall/XStrCal 的**独立软件狗合成引擎**与**计算书彩色修复工具**。
+面向 **XWall 5.5.26.1201 x64** 的纯原生C++虚拟狗与离线授权装载器。当前默认分支主实现位于 [`native-r5/`](native-r5/)，旧Python/Frida v5实现保留在 `src/`、`tools/` 与原标签 `v5.5.26.0920` 作历史基线。
 
-本仓库只包含自主实现与逆向分析得出的接口/状态模型，不包含原厂安装包、DLL、EXE、
-真狗抓包、脱敏回放表或任何从实物 ROCKEY6 Smart 录制的应答字节。
+> **状态：** 原生无狗运行、计算与DOC导出已通过最终实机回归。仅用于授权兼容性研究、逆向分析与自有环境测试，不是原厂产品；升级原厂组件后必须重新验证RVA与协议。
 
-> **当前源码适配基线已更新为 `XWall.exe 5.5.26.1201 x64`（新版原生直接彩色；RVA 0x205180）；`XStrCal.exe 5.5.10.28`尚未独立验收。** 历史验收记录中的 `5.5.26.824 / 5.5.9.22` 属升级前基线，详情见 docs/VERIFICATION.md 末节。
->
-> **历史基线：`XWall.exe 5.5.26.824 x64`、`XStrCal.exe 5.5.9.22 x64`（仅启动）。** 升级原厂XWall/XStrCal或其DLL后内部RVA/属性布局可能变化，须按新文件版本与哈希重新验收。
->
-> 标签 `v5.5.26.0920` 是**本项目合成狗的版本号**，不是原厂 XWall 的发行版本号。
-> 本仓库不是原厂产品，也不冒充原厂签名或官方安装包。
+## 当前原生实现
 
-## 当前状态（请先读）
-
-| 模块 | 状态 | 已验证范围 |
-|---|---|---|
-| 计算书彩色修复 `tools/doc_color_repair.py` | **已通过真实 Word 屏幕验收** | 原版导出件 61/62 个 EMF；最终合成狗原生导出件完整 62 个 EMF，全部替换为不透明 PNG。最终 RTF、DOC 在真实可见 Word 显示鲜艳渐变；原生输出修复前为灰度 |
-| 独立合成引擎 `src/xwall_dog/engine.py` | **v5 XWall端到端、无实物狗冷启动、原生单文件及自动彩色修复已实测；其余回归待做** | 不加载录制 profile；标准版能力；原厂新建空白工程→增加结构→增加计算→完整中文计算页→XWall 报“计算书文件创建完成”→修复后 RTF/DOC 真实 Word 屏幕彩色。与实物狗原生对照全文归一化逐段100%一致、121页/62图、第26页正文像素零差异。另在临时禁用实物 USB Dongle 32（PnP状态Error）期间成功冷启动、新建、计算、导出92.01s，修复后正文与原厂逐字节一致。XStrCal仅验证进入真实主窗口，尚未计算/保存/导出；最终原生自解压单EXE内嵌普通Python/Frida/Pillow/pywin32运行时和PyArmor混淆引擎，已实测启动XWall/XStrCal，并对XWall真实导出完成提示自动生成62图全转PNG的彩色RTF/DOC、前台通知可见。 |
-
-详细的根因、证据和版本演进见 [docs/VERIFICATION.md](docs/VERIFICATION.md)。
+- **纯C++ x64，无第三方运行时**：正式守护器只依赖 Windows 自带 `bcrypt.dll`、`ADVAPI32.dll`、`KERNEL32.dll`；无Python、Frida、.NET Runtime、VC++ Redistributable或旧v4/v5代码依赖。
+- **单文件守护器**：`src/xwall_guardian.cpp` 使用CNG校验RSA-2048许可证，机器绑定PBKDF2派生KEK，AES-256-GCM解封CEK并解密原生Hook载荷，再暂存注入目标；正常退出自动删除暂存。
+- **原生Hook**：`src/hook_native.cpp` 自行实现指定版本 `HWKSciCal.dll` 的低层命令、`DoOpen/DoRandomOpen/DoClose`，并桥接 `XWall.exe` 的磁盘类SetupDi枚举，使无实物USB Dongle时初始化结果与真狗一致。
+- **离线发行工具**：`forge/`（.NET 10）支持导入既有RSA-2048发行私钥、生成密文载荷/公钥头、按机器摘要签发416字节许可证；私钥只从外部路径读取，不写入vault。
+- **仓库不含秘密或运行包**：无私钥、无vault/CEK、无生产/测试许可证、无明文Hook DLL、无编译EXE、无内存快照。
 
 ## 目录
 
-- [src/xwall_dog/engine.py](src/xwall_dog/engine.py)：VirtualDog/5-synthetic，Frida 进程内合成引擎。
-- [src/xwall_dog/XWallSyntheticDogV5.cs](src/xwall_dog/XWallSyntheticDogV5.cs)：原生.NET Framework 4单文件自解压启动器源码，内嵌运行时载荷并启动自动修复监视器。
-- [src/xwall_dog/xwall_v5_autorepair.py](src/xwall_dog/xwall_v5_autorepair.py)：导出完成提示监视、原厂OLE忙碌自动重试、自动彩色副本生成；不含狗协议或身份信息。
-- [tools/doc_color_repair.py](tools/doc_color_repair.py)：RTF/DOC 导出件彩色修复器。
-- [docs/VERIFICATION.md](docs/VERIFICATION.md)：实测记录、根因、边界与后续路线。
-- [VERSION](VERSION)：本项目版本。
+```text
+native-r5/
+├─ src/hook_native.cpp      原生x64 Hook DLL源码
+├─ src/xwall_guardian.cpp  原生CNG授权/解密/注入守护器源码
+├─ forge/                  .NET 10离线发行与签发工具源码
+├─ docs/BUILD.md           构建步骤与发行私钥外部路径用法
+├─ docs/VERIFICATION.md    无狗实测、硬件基线对照与边界
+└─ .gitignore              排除构建产物/密钥/vault/许可证
 
-## 运行环境
-
-- Windows 10/11 x64。
-- 本机已按自身授权安装并可正常启动的 XWall；原版文件只在运行时被读取/加载，不被复制进仓库。
-- Python 3.12、Frida 17.x、Pillow、pywin32（DOC 路径与 Word 验收需要本机安装 Microsoft Word）。
-
-```powershell
-python -m pip install frida pillow pywin32
-python src\xwall_dog\engine.py --version
-python src\xwall_dog\engine.py --exe "C:\Program Files\HWKSoft\XWall\XWall.exe" --verbose
+docs/LEGACY-v5-README.md   旧v5 Python/Frida版本历史说明
+src/, tools/               旧v5实现，保留用于历史对照
 ```
 
-可选把工程文件传给原版程序，便于只读测试：
+## 使用方式（发行方与目标机器）
 
-```powershell
-python src\xwall_dog\engine.py --exe "C:\Program Files\HWKSoft\XWall\XWall.exe" `
-  --app-arg "D:\work\石材幕墙示例1.cwx" --verbose
+仓库只发布源码。发行方按 [`native-r5/docs/BUILD.md`](native-r5/docs/BUILD.md) 用外部发行私钥构建，得到：
+
+1. **通用单文件守护器** `xwall-guardian.exe`：不含机器码、许可证、私钥或本机信息，可复制给不同机器。
+2. **每台机器专属许可证** `*.xwlic`：发行方用外部私钥为本机签发，不得用别机许可证替代。
+
+目标机器上先读取机器摘要：
+
+```bat
+xwall-guardian.exe machine-code
 ```
 
-引擎在当前进程内安装用户态钩子，不安装驱动、不写原版目录、不依赖 profile 或录制表。
+发行方使用 `XwForge issue-with-key <vault> <external-private.pem> <machine-hex> <days> <out.xwlic>` 签发。目标机器只需通用EXE和该机许可证：
 
-## 计算书彩色修复
-
-原版导出的计算书内嵌大量填充多边形 EMF。问题是：同一 EMF 用标准 GDI 回放颜色正常，
-原版真狗导出的 DOC 在 Word 的交互屏幕上却把渐变显示成纯灰阶 `R=G=B`；Word 导出 PDF
-又会看到彩色，因此只检查文件字节、Pillow 提取图或 PDF 会得到假阳性。
-
-修复器只读源文件，另存彩色副本：
-
-```powershell
-# RTF：每个 \emfblip 组原位重建为不透明 RGB PNG
-python tools\doc_color_repair.py rtf input.rtf output-color.rtf
-
-# DOC：Word 原生 DOC→RTF→替换图元→DOC，保留文字、表格、页眉页脚与页面设置
-python tools\doc_color_repair.py doc input.doc output-color.doc
+```bat
+xwall-guardian.exe verify --license machine.xwlic
+xwall-guardian.exe run --license machine.xwlic --exe "C:\Program Files\HWKSoft\XWall\XWall.exe"
 ```
 
-验收必须在**可见的 Word 窗口**中看实际像素，不以 PDF 导出或“内嵌 RGBA 有颜色”代替。
-实测修复后的 RTF 与 DOC 均显示不透明、鲜艳的渐变和蓝色坐标轴。
+原厂安装在别处时替换 `--exe`。`vault.json`、私钥与Forge只留在签发方，不能交给目标机器。
 
-## 合成狗设计
+## 已验证结果
 
-v5 不保存 `ff1c00 / ff1a00 / getcurrent / getnext / randomtest` 的任何录制应答，改为：
+- **默认幕墙，无狗**：3557字符，SHA256 `a155fd81de39c0011b028bfb79468226e8c7d4c40ddb3f41b03c971b8d7d8fdf`；水密性263.25Pa；玻璃详细2290字符 `79d24d6d…`。
+- **标准版单层索网幕墙，无狗**：默认汇总895字符 `8a3e344d…`；专用有限元1669字符 `f126cd3c…`，9节点/12索单元，最大位移-103.159mm、最大张力51.791kN。
+- **六类幕墙DOC计算书**：隐框、单层索网、点式、横明竖隐、全玻、异型索网，原生无狗DOC与实物狗原厂硬件DOC只读正文逐字节一致。统计与哈希见 [`native-r5/docs/VERIFICATION.md`](native-r5/docs/VERIFICATION.md)。
+- **正式载荷/许可证回归**：生产授权验签、GCM解密、原生Hook和SetupDi虚拟枚举正常；旧开发测试证被载荷ID不匹配拒绝；自定时烟测正常退出自动清理暂存。
 
-1. 合成两个 32 位身份字 `HDSR=0x1A2B3C4D`、`FACT=0x5E6F7081`。
-2. **保留原厂 HWKGlobPropMap 的带类型 VARIANT 属性表**；只观察/规范化原厂 setter，合成身份经 HWKUtil 真实 `XYUtil::String` 构造和原厂虚 setter 写入。不能替换成裸整数 getter，否则 `HWKUDataInfo::InitCurrent` 的 `VariantChangeType` 会抛异常，导致启动警告、中间栏停在未求值公式源码、导出崩溃。
-3. 合成标准版完整能力位 `fM/fMM=01FFFF0000`、`fD=12471`；高能力半字节保持零，避免误亮其它版本（如线材优化）。**披露：**为恢复完整结露/热工章节，最终权限集合与逆向得到的标准版权限集一致；它属于合成授权状态，不是回放真狗命令应答，身份和随机响应仍为自主生成。
-4. `DoRandomTestValue` 每次用实时 TickCount 派生的种子计算 MSVC LCG，生成四字挑战应答；原版校验代码得到同一组 `TRC/TRCv`。
-5. 打开、查找、在位标志、状态查询均为计算或常量级语义返回，不含二进制回放块。
+## 覆盖与声明
 
-已知边界：当前版本仍依赖本机原版文件的内部 RVA（见引擎常量），版本升级会改变偏移；
-合成狗不是 USB 设备驱动，不提供物理令牌的密码算法。
-
-## 原厂导出流程注意
-
-- 原厂 XWall 的 Word/OLE 计算书生成本身较慢：未挂钩的实物狗本轮导出确认到完成 **160.48 s**，首个输出文件134.12 s，且出现“服务器正在运行中”，重试后继续。完整权限的 v5 一次热缓存成功轮次为 **39.97 s**；机器状态不同耗时明显波动。高开销逐调用诊断追踪只用于定位，不属于正常路径。
-- XWall 选择“RTF 输出”时，原生最终落盘可能是扩展名 `.rtf`、内容为 OLE Word 二进制。原厂实物狗本轮同样如此。应用成功保存后，将原生 OLE 复制为 `.doc` 输入修复器；修复器通过 Word 无损 `DOC→RTF` 得到纯文本中间 RTF，再把 62 个 EMF 全部替换为 PNG，最终保存原生彩色 DOC。该工作目录中的 `doc-repaired-word.rtf` 即最终纯文本彩色 RTF。
-- **完整性教训：**早期 v5 用稀疏能力位，虽能成功导出但漏掉整节结露计算（114页/57图）。经实物狗对照补齐后为121页/62图，3285个归一化段落匹配率1.0、无差异块；不得用“成功弹完成框”替代内容对照。
-- 用真实可见 Word 截屏验收，不以 PDF、提取图元或文件扩展名代替屏幕结果。最终实测细节见研发交付目录中的 `ACCEPTANCE.md`（原厂文档与截图不随公开仓库分发）。
-
-## 版本
-
-- 项目版本：`5.5.26.0920`（文件 [VERSION](VERSION) 与 Git 标签 `v5.5.26.0920`）。
-- 引擎标识：`VirtualDog/5-synthetic`。
-
-## 发布卫生
-
-本仓库提交前已排除：原厂 EXE/DLL、IDA 数据库、样本工程、任何录制/日志/临时构建产物、
-真狗标识、机器名与用户目录证据。提交内容仅为源码和说明文档。
+- 仅对指定原厂版本哈希及上述六类幕墙默认计算/单层索网有限元输出做过完整对照，不外推到其他结构或未来升级。
+- 异型索网原厂模板含未求值的 `GetOKStr/IsNLarge(...)` 表达式，按原厂原样保留。
+- 旧 `main` v5文档已归档为 [`docs/LEGACY-v5-README.md`](docs/LEGACY-v5-README.md)，旧标签与历史提交保留。
+- 本仓库不包含或重新分发豪沃克安装包、原厂DLL、驱动或实物狗数据。请仅在你拥有授权的软件与环境中使用。
