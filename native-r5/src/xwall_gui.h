@@ -49,7 +49,7 @@ void guiBuildControls(){g_fontTitle=mkfont(26,FW_SEMIBOLD,L"Microsoft YaHei UI")
  g_pathStr=guiCtl(L"STATIC",L"",WS_VISIBLE|SS_LEFT|SS_PATHELLIPSIS,0,56,316,414,22,0,g_fontSmall,true);ShowWindow(g_pathStr,SW_HIDE);
  g_btnStr=guiCtl(L"BUTTON",L"启动 XStrCal ▶",WS_VISIBLE|WS_TABSTOP|BS_OWNERDRAW,0,490,276,122,46,ID_START_STR,g_fontBtn,true);ShowWindow(g_btnStr,SW_HIDE);
  guiCtl(L"BUTTON",L"选择原版目录...",WS_VISIBLE|WS_TABSTOP|BS_OWNERDRAW,0,44,390,172,42,ID_CHOOSE_DIR,g_fontBody,true);ShowWindow(g_mainCtrls.back(),SW_HIDE);
- guiCtl(L"BUTTON",L"退出",WS_VISIBLE|WS_TABSTOP|BS_OWNERDRAW,0,548,390,78,42,ID_MAIN_EXIT,g_fontBody,true);ShowWindow(g_mainCtrls.back(),SW_HIDE);
+ guiCtl(L"BUTTON",L"最小化到托盘",WS_VISIBLE|WS_TABSTOP|BS_OWNERDRAW,0,508,390,118,42,ID_MAIN_EXIT,g_fontBody,true);ShowWindow(g_mainCtrls.back(),SW_HIDE);
  g_status=guiCtl(L"STATIC",L"就绪",WS_VISIBLE|SS_LEFT,0,52,454,558,24,0,g_fontBody,true);ShowWindow(g_status,SW_HIDE);
  for(HWND h:g_mainCtrls)ShowWindow(h,SW_HIDE);for(HWND h:g_authCtrls)ShowWindow(h,SW_SHOW);
 }
