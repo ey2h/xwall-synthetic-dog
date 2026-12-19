@@ -47,3 +47,9 @@ dotnet run --project $Root\forge\XwForge.csproj -c Release --no-build -- `
 - 公开版`hook_native.cpp`的日期清理数组是占位值。真实部署的私有清除模式由构建方私下配置，不得把任何真实到期记录、实物编码、序列号、原始应答写回仓库。
 - `XW_R5_TRACE=<path>`仅为本地调试日志开关；不设置时不写文件，日志不得提交。
 
+## v11 守护器构建补充
+
+- v11 的实体狗在位保护、正版配置快照/还原与退出清除痕迹全部位于 `src/xwall_guardian.cpp`、`src/xwall_gui.h`，复用同一份封存载荷 `.inc`；载荷字节与许可证格式不变。
+- 资源需同时包含 `app.manifest`（`requireAdministrator`）与图标/版本信息；实际构建使用 `build\assets\app.rc` 编译出的资源（如 `app-5.5.26.1201-v11.res`）链接进 `xwall-guardian.exe`。运行及验证需要管理员令牌。
+- 联网禁止是 Windows 防火墙本机策略（`XWALL-NETBLOCK` 入站/出站 Block 规则），不编译进 EXE；覆盖清单与在另一台计算机上重建规则的方法见 [`V11-GUARD-ROLLBACK-NETWORK.md`](V11-GUARD-ROLLBACK-NETWORK.md) 第 5 节。
+- 新增诊断/维护命令 `dongle-status`、`restore-config` 不引入新依赖：SetupAPI/CFGMGR32 均为 Windows 系统库。

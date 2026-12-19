@@ -58,3 +58,15 @@
 - 仅适用于指定XWall/HWKSciCal/HWKUtil文件版本与哈希；升级后RVA、IAT和结构可能变化。
 - 物理外壳刻印、USB是否接入及其它进程直接访问实物狗不由本软件控制；本项目不包含原厂安装包、驱动或实物数据。
 - 公开源码中的清理模式是占位值，不能当作真实部署模式分发或声称可清理特定部署记录。
+
+## 6. v11 守护增强回归（2026-12-19，脱敏）
+
+- 对象：含 v11 保护/还原/清理与上游 `requireAdministrator` 清单的原生构建；封存 Hook 载荷未变（`PAYLOAD_OK bytes=143360 sha256=ddc08a754259bc52a0fdbb68cd1e9016957e3a31e155e307127d443761d3f920`），许可证校验 `LICENSE_OK`。
+- 实体狗在位（真实 PnP 两节点 OK）：`dongle-status` → `DONGLE_PRESENT` 退出 10；`run` → 退出 4，仅 stderr 输出 `DONGLE_PRESENT …`，未创建原版进程、未写配置、未创建守护器数据目录；GUI 只显示标题“XWALL 原生虚拟狗 · 实体狗在位保护”的提示框，关闭后退出码 4。
+- 实体狗离线（禁用父 USB 设备节点模拟拔出，测后启用恢复）：`DONGLE_ABSENT` 退出 0；GUI 由 exe 同目录 `*.xwlic` 自动载入并在本地暂存副本。CLI `run` 与 GUI 点击启动均输出 `ENGINE_OK`，原版主窗口出现并响应。
+- 运行期间：`rollback\session.armed=True`；`hwksoftconfig.ini` SHA256 由基线 `79caa4e0…` 变为 `784690ef…`，`[BlockInfo]` 由 `Size=48`（仅真狗 1 条）变为 `Size=92`（多出 1 条合成记录）。证明原版确实会在虚拟狗运行期写入合成历史，而 v11 基线快照早于该写入。
+- 优雅关闭原版后：守护器（CLI `run`）退出码 0，或 GUI 启动器仍在托盘；配置 SHA256 回到 `79caa4e0…`、`[BlockInfo]` 回到仅真狗 1 条的 `Size=48`；三个 ini 均与运行前 `*.pristine` 逐字节一致。`rollback\session.armed=False`，`rollback.log` 已随清理删除。
+- 退出清痕：CLI stdout 输出 `CLEANUP … guard_dir=deleted registry=deleted`；GUI 在最后一个原版进程退出后、启动器尚未退出时 `guard_dir_exists=False`、`registry_exists=False`、`temp_xwr5=0`，托盘退出后启动器退出码 0、目录条目为空。`restore-config` 另实测清除人为种入的 `HKCU\Software\XWallNativeR5` 测试项。
+- 异常中断恢复：开发过程中一次强制中断留下 `session.armed` 与已改写的配置（哈希 `784690ef…`），执行 `restore-config` 输出 `CONFIG_RESTORE OK changed=1` 并恢复基线，同时删除残留目录/暂存 DLL。
+- 网络封禁：操作机 Windows 防火墙新增 `XWALL-NETBLOCK` 规则 60 条，覆盖 30 个程序（正版安装目录递归全部 exe、AppData 更新器、工具包 3 个 exe、活动守护器副本、历史免狗程序），全部 `Enabled/Block`，30 入站 + 30 出站，`Profile=Any`；Domain/Private/Public 配置文件启用、`mpssvc` Running；hosts 黑洞条目保留；真实加密狗服务未被封禁。
+- 边界同 v11 功能文档：热插拔运行中不中断当前进程；强杀/断电依靠下次 GUI 启动恢复或 `restore-config`；防火墙规则为本机策略不随工具包迁移。
