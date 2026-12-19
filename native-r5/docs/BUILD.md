@@ -53,3 +53,10 @@ dotnet run --project $Root\forge\XwForge.csproj -c Release --no-build -- `
 - 资源需同时包含 `app.manifest`（`requireAdministrator`）与图标/版本信息；实际构建使用 `build\assets\app.rc` 编译出的资源（如 `app-5.5.26.1201-v11.res`）链接进 `xwall-guardian.exe`。运行及验证需要管理员令牌。
 - 联网禁止是 Windows 防火墙本机策略（`XWALL-NETBLOCK` 入站/出站 Block 规则），不编译进 EXE；覆盖清单与在另一台计算机上重建规则的方法见 [`V11-GUARD-ROLLBACK-NETWORK.md`](V11-GUARD-ROLLBACK-NETWORK.md) 第 5 节。
 - 新增诊断/维护命令 `dongle-status`、`restore-config` 不引入新依赖：SetupAPI/CFGMGR32 均为 Windows 系统库。
+
+
+## v12 联网禁止构建补充
+
+- v12 新增 `src/xwall_netguard.h`（在 `xwall_guardian.cpp` 的匿名命名空间内 `#include "xwall_netguard.h"`，编译把 `src` 加入 include 搜索路径）。它使用 Windows 防火墙 COM 接口（`<netfw.h>`、`NetFwPolicy2`/`NetFwRule`/`INetFwRules`/`INetFwRule`），链接 `ole32.lib`、`oleaut32.lib`（源码已用 `#pragma comment(lib,...)`）；没有第三方依赖。
+- v12 守护器清单仍为 `requireAdministrator`，因为防火墙规则 `INetFwRules::Add/Remove` 与写 hosts 需要提升权限。
+- 不要提交生成物/许可证/私钥；公开版 `hook_native.cpp` 保持占位日期模式。

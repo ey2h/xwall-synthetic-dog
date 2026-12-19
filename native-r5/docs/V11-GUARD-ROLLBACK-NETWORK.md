@@ -1,4 +1,6 @@
-# v11 守护增强：实体狗在位保护、正版配置还原、退出清除痕迹、联网禁止
+# v11/v12 守护增强：实体狗在位保护、正版配置还原、退出清除痕迹、启动器联网禁止
+
+> **v12 更新（2026-12-19）**：联网禁止已内置启动器并增加【禁止】【恢复】按钮与“未禁止不得启动”门禁；第 5 节为 v11 外部规则历史，当前实现见文末第 10 节。
 
 日期：2026-12-19　对象：`xwall-guardian.exe`（原生 C++，Windows 10/11 x64，FileVersion `5.5.26.1201`）
 
@@ -119,3 +121,16 @@ v11 源码基于 origin/main 最新历史（包含 `Require elevation for target
 - 杀进程/断电不触发退出钩子，依靠下次 GUI 启动自动恢复或 `restore-config`。
 - 运行中途插入实体狗只拦截下一次启动，不终止当前进程。
 - Windows 防火墙规则保存在本机，不随工具包复制迁移；新副本路径需补规则。
+
+
+## 10. v12：联网禁止内置启动器、【禁止】【恢复】按钮、未禁止不得启动
+
+v12 将联网禁止从操作机上的外部手工规则升级为启动器自带的受管功能，新增源文件 `src/xwall_netguard.h`：
+
+- **GUI**：主界面顶部动态显示 `联网已禁止（入站/出站阻断）· 可启动原版` 或 `联网未禁止 · 请点击【禁止】，否则禁止启动`；底部新增【禁止】【恢复】按钮（控件 ID 214/215），原“最小化到托盘”按钮保留。
+- **【禁止】**：经 Windows 防火墙 COM API（`CoCreateInstance(__uuidof(NetFwPolicy2))` → `get_Rules` → `CoCreateInstance(__uuidof(NetFwRule))` → `INetFwRules::Add`）为每个受保护程序建立入站+出站 `Action=Block`、`Profile=Any`、`Enabled=True`、`Protocol=Any` 规则，名称 `XWALL-GUARD-BLOCK-IN-NNN` / `XWALL-GUARD-BLOCK-OUT-NNN`。同时写入 hosts 受管段 `# === XWALL-GUARD-NETBLOCK begin/end ===`（6 个厂商域名→127.0.0.1）并刷新 DNS 缓存。受保护程序集合：启动器自身（GetModuleFileName）、同目录存在的 `xwall-guardian.exe`/`XwKeygenGui.exe`/`XwForge.exe`、原版目录递归全部 `.exe`、`%LOCALAPPDATA%\HWKSoft\XWall\HWKAutoUpdate.exe`。重复点击会先移除旧的 `XWALL-GUARD-BLOCK-` 规则再重建。
+- **【恢复】**：删除全部 `XWALL-GUARD-BLOCK-`、`XWALL-NETBLOCK*`、`BLOCK-HWK-Out:*` 规则，并移除 hosts 受管段映射（清除 DNS 缓存）；网络恢复，启动按钮立即禁用。
+- **启动门禁**：`guiStart` 在实体狗检查之后、授权与启动之前调用 `fwNetworkBlocked(g_origDir)`，要求每个受保护程序同时具备启用的入站与出站 Block 规则（Profile 覆盖全部）且 hosts 受管映射完整；否则弹窗并停止。`guiUpdatePaths` 中启动按钮使能条件为 `文件存在 && 未运行 && g_netBlocked`。`runEngine` 在入口与配置快照后调用 `fwTargetBlocked(exe)`（目标 exe 双向 Block + hosts 完整），失败返回 `ENGINE_DENIED NETWORK_NOT_BLOCKED`（退出码 3），不创建原版进程。错误提示映射 `NETWORK_NOT_BLOCKED`。
+- **状态持久化与检测**：禁止/恢复结果写入系统防火墙与 hosts，退出启动器（退出清痕只删除 `%TEMP%\xwr5_*.dll`、`%LOCALAPPDATA%\XWallNativeR5`、`HKCU\Software\XWallNativeR5`）不会撤销联网阻断；下次启动时 `guiRefreshNet()` 自动检测已有规则（包括历史 `XWALL-NETBLOCK` / `BLOCK-HWK-Out:` 或手工建立的等效 Block 规则）并设置按钮状态。
+- **CLI**：`network-status` → `NETWORK_BLOCKED`(退出 10) / `NETWORK_OPEN`(退出 0)；`block-network`；`restore-network`；与 GUI 调用相同函数，需管理员令牌。`run` 仍受实体狗在位保护、联网阻断门禁、配置快照/还原/清痕、授权校验多重约束。
+- **实测（脱敏）**：stage 初始 28 条规则；点击【恢复】输出移除 28 条后 `NETWORK_OPEN`、规则 (0,0,0)、hosts 无映射、启动按钮禁用、状态“联网未禁止”。程序化触发启动只弹“尚未禁止联网……”提示框，无 XWall 新进程；CLI `run` rc=3、stderr `ENGINE_DENIED NETWORK_NOT_BLOCKED`。点击【禁止】后建 28 条规则（全部 Enabled/Block）、hosts 恢复、按钮可用；虚拟狗成功启动 `ENGINE_OK pid=11348`，运行中配置哈希改变、`rollback_armed=True`、`temp_xwr5=1`、启动按钮禁用、网络仍 BLOCKED；关闭后配置回基线、痕量清除、按钮重新可用、网络保持 BLOCKED；托盘退出码 0。最终工具包执行 `block-network` 输出 `added=32 rebuilt=28`，`network-status` → `NETWORK_BLOCKED`，32 条规则覆盖 16 个程序（16 入站+16 出站）。历史 83 条外部规则在恢复测试中被清除，最终旧前缀规则 0 条。

@@ -68,5 +68,15 @@
 - 优雅关闭原版后：守护器（CLI `run`）退出码 0，或 GUI 启动器仍在托盘；配置 SHA256 回到 `79caa4e0…`、`[BlockInfo]` 回到仅真狗 1 条的 `Size=48`；三个 ini 均与运行前 `*.pristine` 逐字节一致。`rollback\session.armed=False`，`rollback.log` 已随清理删除。
 - 退出清痕：CLI stdout 输出 `CLEANUP … guard_dir=deleted registry=deleted`；GUI 在最后一个原版进程退出后、启动器尚未退出时 `guard_dir_exists=False`、`registry_exists=False`、`temp_xwr5=0`，托盘退出后启动器退出码 0、目录条目为空。`restore-config` 另实测清除人为种入的 `HKCU\Software\XWallNativeR5` 测试项。
 - 异常中断恢复：开发过程中一次强制中断留下 `session.armed` 与已改写的配置（哈希 `784690ef…`），执行 `restore-config` 输出 `CONFIG_RESTORE OK changed=1` 并恢复基线，同时删除残留目录/暂存 DLL。
-- 网络封禁：操作机 Windows 防火墙新增 `XWALL-NETBLOCK` 规则 60 条，覆盖 30 个程序（正版安装目录递归全部 exe、AppData 更新器、工具包 3 个 exe、活动守护器副本、历史免狗程序），全部 `Enabled/Block`，30 入站 + 30 出站，`Profile=Any`；Domain/Private/Public 配置文件启用、`mpssvc` Running；hosts 黑洞条目保留；真实加密狗服务未被封禁。
-- 边界同 v11 功能文档：热插拔运行中不中断当前进程；强杀/断电依靠下次 GUI 启动恢复或 `restore-config`；防火墙规则为本机策略不随工具包迁移。
+- 网络封禁（v11 阶段的历史外部规则，已被 v12 启动器托管取代）：当时操作机 Windows 防火墙有 `XWALL-NETBLOCK` 规则 60 条，覆盖 30 个程序，全部 `Enabled/Block`；v12 的恢复测试已实际清除这些旧规则并由启动器重新建立 32 条规则（见第 7 节）。
+- 边界同 v11 功能文档：热插拔运行中不中断当前进程；强杀/断电依靠下次 GUI 启动恢复或 `restore-config`；防火墙规则与 hosts 写入本机，v12 起由启动器按钮在目标机创建。
+
+
+## 7. v12 启动器内置联网禁止与按钮（2026-12-19，脱敏）
+
+- 状态门禁：受保护程序集合=启动器自身、同目录存在的 xwall-guardian.exe/XwKeygenGui.exe/XwForge.exe、原版目录递归全部 exe、AppData 自更新器。`fwNetworkBlocked` 要求每个程序存在启用的入站+出站 Block 规则（Profile 覆盖全部）且 hosts 受管段 6 条映射完整；`runEngine` 另以 `fwTargetBlocked(exe)` 复核目标 exe。
+- GUI 按钮实测（stage exe，实体狗离线，初始 28 条规则+hosts）：顶部状态“联网已禁止（入站/出站阻断）· 可启动原版”，启动按钮 enabled。点击【恢复】：移除 28 条规则（历史全部 83 条也已在该轮清除）、hosts 映射清空、`network-status=NETWORK_OPEN`、规则计数 (0,0,0)、启动按钮 disabled、状态“联网未禁止 · 请点击【禁止】，否则禁止启动”。
+- 未禁止时尝试启动：GUI 弹窗内容“尚未禁止联网。请先点击主界面的【禁止】按钮；联网阻断生效后才能启动原版程序。”，无 XWall 新进程；CLI `run` rc=3，stdout 仅 `LICENSE_OK/PAYLOAD_OK`，stderr `ENGINE_DENIED NETWORK_NOT_BLOCKED`，无 XWall 新进程。
+- 点击【禁止】：输出 `NETWORK_BLOCKED`，规则 (28,28,0) 即 28 条全部 Enabled/Block，hosts 受管段恢复，启动按钮重新 enabled，状态显示“联网已禁止：新建 28 条阻断规则…”。随后虚拟狗成功启动 `ENGINE_OK pid=11348`；运行中配置哈希改变、`rollback_armed=True`、`saved_license=True`、`temp_xwr5=1`、启动按钮 disabled、网络仍 `NETWORK_BLOCKED`；优雅关闭后配置哈希回基线、`guard_dir=False`、`registry=False`、`temp_xwr5=0`、启动按钮重新 enabled、网络保持阻断；托盘退出码 0，最终仍 `NETWORK_BLOCKED`。
+- 工具包最终执行 `block-network`：`NETWORK_BLOCK OK added=32 rebuilt=28`；`network-status` → `NETWORK_BLOCKED` 退出 10，`dongle-status` → `DONGLE_PRESENT` 退出 10；32 条 `XWALL-GUARD-BLOCK-` 规则覆盖 16 个程序（16 入站+16 出站）全部 Enabled/Block，旧 `XWALL-NETBLOCK` / `BLOCK-HWK-Out:` 前缀规则 0 条；hosts 受管段存在。防火墙 Profile Domain/Private/Public 启用、mpssvc Running。
+- 边界：规则/hosts 写入当前机器，不随工具包复制；新机器初始为未禁止状态，必须先点击【禁止】；退出启动器不撤销禁止/恢复选择；运行中途更改防火墙状态后下一次启动同样会被门禁拦截。

@@ -8,7 +8,8 @@
 native-r5/
 ├─ src/hook_native.cpp       原生x64 Hook：合成授权状态、IAT解码覆盖、运行期残留清理
 ├─ src/xwall_guardian.cpp    CNG许可证、PBKDF2派生、GCM载荷与运行器
-├─ src/xwall_gui.h           Win32授权界面、托盘和单实例
+├─ src/xwall_gui.h           Win32授权界面、托盘、单实例、联网状态与【禁止】【恢复】按钮
+├─ src/xwall_netguard.h      v12 防火墙COM管控、hosts受管段、启动网络门禁
 ├─ forge/                    .NET 10离线封装与签发工具
 ├─ keygen-gui/               .NET 10 WinForms单文件算号器发行端源码
 ├─ docs/BUILD.md             私有发行材料外置的构建说明
@@ -43,3 +44,12 @@ native-r5/
 - **合并上游 main**：requireAdministrator 清单内嵌、注入失败错误码与 `LOADLIBRARY_FAILED(code=…,wait=…)` 诊断、按钮“最小化到托盘”。
 
 命令：`dongle-status`、`restore-config`（其余同下）。完整设计、验证与边界见 [`docs/V11-GUARD-ROLLBACK-NETWORK.md`](docs/V11-GUARD-ROLLBACK-NETWORK.md)。
+
+
+## v12 联网禁止内置启动器（2026-12-19）
+
+- 联网禁止不再只是外部手工规则：主界面新增【禁止】【恢复】按钮，顶部实时显示联网状态；`xwall_guardian.cpp` 新增 `xwall_netguard.h`（Windows 防火墙 COM：`NetFwPolicy2`/`INetFwRules`/`INetFwRule` + hosts 受管段 + DNS 缓存刷新）。
+- 【禁止】：对启动器自身、同目录 xwall-guardian.exe / XwKeygenGui.exe / XwForge.exe、原版目录递归全部 exe、AppData 自更新器逐个建立入站+出站 Block 规则（`XWALL-GUARD-BLOCK-IN/OUT-NNN`，Profile=Any，Enabled=True，Protocol Any），并写入 6 个域名→127.0.0.1 的 hosts 受管段。【恢复】：删除启动器规则及历史 `XWALL-NETBLOCK` / `BLOCK-HWK-Out:` 规则，移除 hosts 受管段，恢复网络并立即禁用启动按钮。
+- 没有禁止不得启动：`guiStart` 检查 `fwNetworkBlocked(g_origDir)`，未禁止弹窗拒绝且启动按钮禁用；`runEngine` 入口与快照后检查 `fwTargetBlocked(exe)`，未禁止返回 `ENGINE_DENIED NETWORK_NOT_BLOCKED`（exit 3），不创建原版进程、不写快照。禁止/恢复状态持久化，退出启动器不撤销，下次打开自动检测。
+- 维护命令：`network-status`（`NETWORK_BLOCKED` 10 / `NETWORK_OPEN` 0）、`block-network`、`restore-network`，与 GUI 共用实现。
+- 实测：点击恢复后历史 83 条规则清零、hosts 受管段清空、按钮禁用，GUI 与 CLI 启动均被拒且无原版进程；点击禁止后建立规则（stage 28 条、工具包 32 条，均为入站+出站 Block）、hosts 恢复、按钮可用，虚拟狗成功启动并在退出后照常还原配置/清除痕迹，网络保持阻断。最终工具包状态：32 条规则覆盖 16 个程序，`network-status=NETWORK_BLOCKED`。

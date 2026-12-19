@@ -18,10 +18,12 @@
 #include <cfgmgr32.h>
 #include <setupapi.h>
 #include <devguid.h>
+#include <netfw.h>
 #pragma comment(lib,"bcrypt.lib")
 #pragma comment(lib,"advapi32.lib")
 #pragma comment(lib,"shell32.lib")
 #pragma comment(lib,"ole32.lib")
+#pragma comment(lib,"oleaut32.lib")
 #pragma comment(lib,"user32.lib")
 #pragma comment(lib,"gdi32.lib")
 #pragma comment(lib,"comdlg32.lib")
@@ -225,12 +227,15 @@ void rbCleanupStaleRuntime(){
  DeleteFileW((gd+L"\\rollback.log").c_str());RemoveDirectoryW(rbDir().c_str());
 }
 
+#include "xwall_netguard.h"
 bool dumpFile(const std::wstring& path,const unsigned char*data,size_t len){HANDLE h=CreateFileW(path.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_TEMPORARY|FILE_FLAG_WRITE_THROUGH,nullptr);if(h==INVALID_HANDLE_VALUE)return false;DWORD wr=0;bool ok=WriteFile(h,data,(DWORD)len,&wr,nullptr)&&wr==len;FlushFileBuffers(h);CloseHandle(h);if(!ok)DeleteFileW(path.c_str());return ok;}
 DWORD findModule(DWORD pid,const wchar_t* target){for(int tries=0;tries<400;tries++){HANDLE snap=CreateToolhelp32Snapshot(TH32CS_SNAPMODULE|TH32CS_SNAPMODULE32,pid);if(snap!=INVALID_HANDLE_VALUE){MODULEENTRY32W me{};me.dwSize=sizeof(me);if(Module32FirstW(snap,&me)){do{if(_wcsicmp(me.szModule,target)==0){DWORD base=(DWORD)(uintptr_t)me.modBaseAddr;CloseHandle(snap);return base;}}while(Module32NextW(snap,&me));}CloseHandle(snap);}Sleep(25);}return 0;}
 int runEngine(const std::vector<unsigned char>& payload,const std::wstring& exe,unsigned long smokeMs,HWND notifyWnd=nullptr,WPARAM notifyKind=0){
  if(realDonglePresent())return engineFail("REAL_DONGLE_PRESENT");
+ if(!fwTargetBlocked(exe))return engineFail("NETWORK_NOT_BLOCKED");
  RbSession cfgSession;if(!cfgSession.begin())return engineFail("CONFIG_BACKUP_FAILED");
  if(realDonglePresent())return engineFail("REAL_DONGLE_PRESENT");
+ if(!fwTargetBlocked(exe))return engineFail("NETWORK_NOT_BLOCKED");
  if(payload.size()<2||payload[0]!='M'||payload[1]!='Z')return engineFail("DECRYPTED_PAYLOAD_NOT_PE");
  wchar_t temp[MAX_PATH];DWORD tn=GetTempPathW(MAX_PATH,temp);if(tn==0||tn>=MAX_PATH)return engineFail("TEMP_PATH");std::wstring dllPath=std::wstring(temp,tn)+L"xwr5_"+std::to_wstring(GetCurrentProcessId())+L"_"+std::to_wstring(GetTickCount64())+L".dll";if(!dumpFile(dllPath,payload.data(),payload.size()))return engineFail("STAGING_WRITE");
  size_t slash=exe.find_last_of(L"\\/");std::wstring workdir=slash==std::wstring::npos?L".":exe.substr(0,slash);std::wstring cmd=L"\""+exe+L"\"";STARTUPINFOW si{};si.cb=sizeof(si);PROCESS_INFORMATION pi{};if(!CreateProcessW(exe.c_str(),cmd.data(),nullptr,nullptr,FALSE,0,nullptr,workdir.c_str(),&si,&pi)){DWORD spawnError=GetLastError();DeleteFileW(dllPath.c_str());return engineFail(spawnError==ERROR_ELEVATION_REQUIRED?"TARGET_CREATE_ELEVATION_REQUIRED":"TARGET_CREATE");}
@@ -249,6 +254,9 @@ int main(int argc,char**argv){
  SetConsoleOutputCP(CP_UTF8);
  std::string_view early=argc>=2?std::string_view(argv[1]):std::string_view();
  if(argc==2&&early=="dongle-status"){bool p=realDonglePresent();std::printf("%s\n",p?"DONGLE_PRESENT":"DONGLE_ABSENT");return p?10:0;}
+ if(argc==2&&early=="network-status"){bool b=fwNetworkBlocked(fwDefaultOrigDir());std::printf("%s\n",b?"NETWORK_BLOCKED":"NETWORK_OPEN");return b?10:0;}
+ if(argc==2&&early=="block-network"){int a=0,r=0;bool ok=fwBlockNetwork(fwDefaultOrigDir(),&a,&r);std::printf("NETWORK_BLOCK %s added=%d rebuilt=%d\n",ok?"OK":"FAILED",a,r);if(!ok)std::fprintf(stderr,"FW_ERROR step=%ld hr=0x%08lx\n",g_fwDebugStep,(unsigned long)g_fwDebugHr);return ok?0:1;}
+ if(argc==2&&early=="restore-network"){int rem=0;bool ok=fwRestoreNetwork(&rem);std::printf("NETWORK_RESTORE %s removed=%d\n",ok?"OK":"FAILED",rem);return ok?0:1;}
  if(argc==2&&early=="restore-config"){int changed=0;bool ok=rbRestoreNow(&changed);std::printf("CONFIG_RESTORE %s changed=%d\n",ok?"OK":"FAILED",changed);if(ok){rbCleanupAll();std::printf("CLEANUP %s\n",g_cleanupSummary);}return ok?0:1;}
  if(argc==1||early=="run"){
   if(realDonglePresent()){
