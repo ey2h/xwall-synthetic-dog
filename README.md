@@ -36,6 +36,7 @@
 2. 压缩后的内层用**每次构建新生成的随机 AES-256-GCM 密钥和 nonce** 封装成一个认证密文资源（`XGP2` 头、128-bit tag、密文长度绑定、认证 AAD）。密钥仅分成两片编译进外层壳的私有构建，不提交到仓库。
 3. 原生 C++ 外层壳 `requireAdministrator`，运行时先验证并解密到随机命名的临时内层 `xwmg_*.tmp.exe`，设置 `XWALL_PACKED_HOST_V1` 为外层真实路径，启动内层并透传参数/退出码；内层退出后外层主动删除暂存。内层优先以该环境变量定位同目录许可证并绑定防火墙规则到最终外层路径。
 4. 外层壳自身再经 UPX `--best --lzma` 压缩。发行目录不附明文内层/分片密钥；`native-r5/protector/README.txt` 说明哪些生成物不公开。
+5. 外层为 **Windows GUI 子系统**（`wWinMain`，PE Subsystem 2），内层以 `CREATE_NO_WINDOW` 启动并传静默标准流；双击只出现图形启动器，不再弹黑色命令窗口。只有从已有终端调用诊断子命令时才 `AttachConsole(ATTACH_PARENT_PROCESS)` 借用原终端，不新开控制台。
 
 边界：该方案是 AEAD 密文 + 压缩 + 原生包装壳，可提高静态提取和直接篡改二进制的门槛；不是 VMProtect/Themida 类商业虚拟机级强混淆，也不承诺对有能力动态逆向的分析者不可破解。
 

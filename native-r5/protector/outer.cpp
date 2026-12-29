@@ -107,13 +107,45 @@ bool writeStage(const std::wstring& path,const std::vector<unsigned char>& plain
     CloseHandle(h);if(!ok){DeleteFileW(path.c_str());error=error?error:ERROR_WRITE_FAULT;}return ok;
 }
 
-void inheritStd(STARTUPINFOW& si,HANDLE duplicates[3]){
-    si.dwFlags|=STARTF_USESTDHANDLES;const DWORD ids[3]={STD_INPUT_HANDLE,STD_OUTPUT_HANDLE,STD_ERROR_HANDLE};
-    HANDLE* slots[3]={&si.hStdInput,&si.hStdOutput,&si.hStdError};
-    for(int i=0;i<3;i++){
-        HANDLE original=GetStdHandle(ids[i]);if(!original||original==INVALID_HANDLE_VALUE){*slots[i]=nullptr;continue;}
-        HANDLE duplicate=nullptr;if(DuplicateHandle(GetCurrentProcess(),original,GetCurrentProcess(),&duplicate,0,TRUE,DUPLICATE_SAME_ACCESS)){duplicates[i]=duplicate;*slots[i]=duplicate;}else{*slots[i]=original;duplicates[i]=nullptr;}
+bool validStream(HANDLE h){if(!h||h==INVALID_HANDLE_VALUE)return false;SetLastError(ERROR_SUCCESS);DWORD t=GetFileType(h);return t!=FILE_TYPE_UNKNOWN||GetLastError()==ERROR_SUCCESS;}
+
+// Final launcher is a Windows GUI subsystem executable (no console on double-click).
+// If it was deliberately invoked from a terminal, borrow that parent console only,
+// so diagnostic subcommands and redirected output still work without creating a window.
+void adoptExistingTerminalIfAny(){
+    HANDLE out=GetStdHandle(STD_OUTPUT_HANDLE),err=GetStdHandle(STD_ERROR_HANDLE);
+    if(validStream(out)&&validStream(err))return;
+    if(!AttachConsole(ATTACH_PARENT_PROCESS))return;
+    SECURITY_ATTRIBUTES sa{};sa.nLength=sizeof(sa);sa.bInheritHandle=TRUE;
+    HANDLE conout=CreateFileW(L"CONOUT$",GENERIC_READ|GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,&sa,OPEN_EXISTING,0,nullptr);
+    if(conout!=INVALID_HANDLE_VALUE){
+        if(!validStream(out))SetStdHandle(STD_OUTPUT_HANDLE,conout);
+        if(!validStream(err))SetStdHandle(STD_ERROR_HANDLE,conout);
     }
+    if(!validStream(GetStdHandle(STD_INPUT_HANDLE))){
+        HANDLE conin=CreateFileW(L"CONIN$",GENERIC_READ|GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,&sa,OPEN_EXISTING,0,nullptr);
+        if(conin!=INVALID_HANDLE_VALUE)SetStdHandle(STD_INPUT_HANDLE,conin);
+    }
+}
+
+void inheritStd(STARTUPINFOW& si,HANDLE duplicates[3]){
+    const DWORD ids[3]={STD_INPUT_HANDLE,STD_OUTPUT_HANDLE,STD_ERROR_HANDLE};
+    HANDLE* slots[3]={&si.hStdInput,&si.hStdOutput,&si.hStdError};
+    SECURITY_ATTRIBUTES sa{};sa.nLength=sizeof(sa);sa.bInheritHandle=TRUE;
+    for(int i=0;i<3;i++){
+        HANDLE original=GetStdHandle(ids[i]);HANDLE chosen=nullptr;
+        if(validStream(original)){
+            HANDLE duplicate=nullptr;if(DuplicateHandle(GetCurrentProcess(),original,GetCurrentProcess(),&duplicate,0,TRUE,DUPLICATE_SAME_ACCESS)){chosen=duplicate;duplicates[i]=duplicate;}
+        }
+        if(!chosen){
+            // For Explorer/double-click launches there is no terminal. Give the inner
+            // engine a silent NUL stream so CreateProcess never allocates a console.
+            HANDLE harmless=CreateFileW(L"NUL",i==0?GENERIC_READ:GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,&sa,OPEN_EXISTING,0,nullptr);
+            if(harmless!=INVALID_HANDLE_VALUE){chosen=harmless;duplicates[i]=harmless;}
+        }
+        *slots[i]=chosen;
+    }
+    si.dwFlags|=STARTF_USESTDHANDLES;
 }
 
 std::vector<wchar_t> childCommand(const std::wstring& program){
@@ -140,7 +172,7 @@ int launchProtected(){
     std::vector<wchar_t> cmd=childCommand(stage);
     STARTUPINFOW si{};si.cb=sizeof(si);HANDLE duplicates[3]={nullptr,nullptr,nullptr};inheritStd(si,duplicates);
     std::wstring cwd=parentDir(self);PROCESS_INFORMATION pi{};
-    BOOL created=CreateProcessW(stage.c_str(),cmd.data(),nullptr,nullptr,TRUE,CREATE_UNICODE_ENVIRONMENT,nullptr,cwd.c_str(),&si,&pi);
+    BOOL created=CreateProcessW(stage.c_str(),cmd.data(),nullptr,nullptr,TRUE,CREATE_UNICODE_ENVIRONMENT|CREATE_NO_WINDOW,nullptr,cwd.c_str(),&si,&pi);
     DWORD spawnError=GetLastError();for(HANDLE h:duplicates)if(h)CloseHandle(h);
     if(!created){DeleteFileW(stage.c_str());wchar_t msg[160];swprintf_s(msg,L"XWALL loader: cannot start inner engine (winerror=%lu)",spawnError);return say(msg);}
     BOOL removedNow=DeleteFileW(stage.c_str());
@@ -152,6 +184,9 @@ int launchProtected(){
 }
 }
 
-int wmain(){
+// Final binary: /SUBSYSTEM:WINDOWS /ENTRY:wWinMainCRTStartup. No console is
+// allocated for GUI use; command-line diagnostics reuse an existing terminal.
+int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int){
+    adoptExistingTerminalIfAny();
     return launchProtected();
 }

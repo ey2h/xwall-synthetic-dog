@@ -44,17 +44,18 @@
 | 项目 | 值 |
 | --- | --- |
 | 发布文件名 | `XWall-MianGou-5.5.26.1218.exe` |
-| 大小 | 733,184 字节 |
-| SHA-256 | `e40928486feab4085ac8b7eea62a20809981917572265db17413dfd1754f7064` |
+| 大小 | 732,160 字节 |
+| SHA-256 | `60598b3076593c27653140fd4f9ea9318e69dd37051a7f61a4c2aa91c3267829` |
 | FileVersion / ProductVersion | `5.5.26.1218`（等于原版 XWall.exe 文件版本） |
 | 内层原生引擎（构建中间件） | 669,696 字节；SHA-256 `dc10a17016e037e1b613394a4c5b38f0b48229b778ef865b8a82702d78f74191` |
 | 内层经 UPX 5.2.0 LZMA | 466,944 字节；SHA-256 `0f5afefc355b262b11cc5489916570164bfd51f5c71414fab1e5959d9728a9f7` |
 | XGP2 认证密文资源 | 466,988 字节；SHA-256 `c4edd0b437a96774f651a86bcd4ac01069f39b7b693908b98913f73e00f69347` |
-| UPX 压缩后外层 PE | `UPX0 / UPX1 / .rsrc`；仍可从版本资源读取原版版号 |
+| UPX 压缩后外层 PE | `UPX0 / UPX1 / .rsrc`；PE Subsystem=`WINDOWS_GUI(2)`；仍可从版本资源读取原版版号 |
 
 - 最终磁盘 PE 的常见内层明文标记（KDF/AAD 标签、硬件命令符号、协议授权格式串等）均未命中；外层 `XGP2` 被 UPX 压缩不直接可见。该数据来自产物扫描，不构成不可逆/不可破解保证。
 - 在只属于本次构建的**私有副本**上翻转密文 1 bit，测试 `verify` 退出码 2、`authentication failed (integrity checksum mismatch)`；正式发行件未被篡改，保持上表 SHA-256。
 - 外层仅运行期间在临时目录存活的 `xwmg_*_*.tmp.exe` 是设计行为；内层退出后外层删除暂存。它意味着运行期间存在可被高权限分析者观察的临时明文内层，不是抗强动态分析或商业虚拟化级保护。
+- **无控制台修复实测**：初版外层为 CONSOLE 子系统，双击会多出黑色命令框，已被本最终版取代。最终外层为 GUI 子系统；用 `Start-Process` 从最终实际路径启动，进程树 outer → 临时内层 → 原版 XWall，均只出现 GUI 窗口，枚举无 `ConsoleWindowClass/CASCADIA_HOSTING_WINDOW_CLASS`，也没有标题为 exe 路径的控制台。关闭/托盘退出后外层返回码 0，暂存与授权快照清空。用 Python 显式等待并捕获 CLI：`verify` 0、`machine-code` 0、最终路径 `network-status` 10/`NETWORK_BLOCKED`、开放网络 `run` 3/`ENGINE_DENIED NETWORK_NOT_BLOCKED`、重建规则后 `network-status` 10；临时停用实物时 `dongle-status` 0/`DONGLE_ABSENT`，恢复后 10/`DONGLE_PRESENT`，最终路径有效授权 `run` 退出 4 且无残留。
 
 ## 5. 最终加壳件实际回归
 

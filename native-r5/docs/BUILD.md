@@ -59,7 +59,7 @@ python protector\build_protect.py seal build\packed
 
 # 外层 rc：把 protector\protector.manifest 复制为同目录 manifest 文件名并准备 icon.ico（若 rc 引用）
 rc /nologo /fo build\packed\outer.res protector\outer.rc
-cl /nologo /O2 /MT /EHsc /utf-8 /std:c++17 /DUNICODE /D_UNICODE /I build\packed protector\outer.cpp build\packed\outer.res /Fo:build\packed\outer.obj /Fe:build\packed\outer-unpacked.exe /link /NOLOGO /SUBSYSTEM:CONSOLE
+cl /nologo /O2 /MT /EHsc /utf-8 /std:c++17 /DUNICODE /D_UNICODE /I build\packed protector\outer.cpp build\packed\outer.res /Fo:build\packed\outer-obj.obj /Fe:build\packed\outer-unpacked.exe /link /NOLOGO /SUBSYSTEM:WINDOWS /ENTRY:wWinMainCRTStartup
 upx --best --lzma -f build\packed\outer-unpacked.exe -o dist\XWall-MianGou-5.5.26.1218.exe
 upx -t dist\XWall-MianGou-5.5.26.1218.exe
 ```
@@ -67,6 +67,8 @@ upx -t dist\XWall-MianGou-5.5.26.1218.exe
 `build_protect.py` 默认输出到 `native-r5/build/packed/`，也可显式传私有构建目录。`protector/README.txt` 说明生成物不入公开源码。内层读取 `XWALL_PACKED_HOST_V1`（外层设置为最终 exe 路径）来查同目录 `.xwlic`、绑定防火墙到最终外层路径；该变量缺省时退回进程实际镜像路径。
 
 外层启动时先做 AES-GCM 认证，再将已验证内层写到随机 `xwmg_*.tmp.exe`，绑定外层路径并透传 stdout/stderr/退出码；内层退出后外层主动删除临时文件。发行目录不要放明文 `inner.exe` 或 `inner-upx.exe`。
+
+**无控制台窗口**：外层必须用 `/SUBSYSTEM:WINDOWS`（`wWinMain` 入口，PE 子系统 2），不能编译为 CONSOLE；内层引擎虽保留 CONSOLE 子系统供 `wmain`，外层以 `CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW` 启动，并在没有终端时传入可继承的 NUL 静默标准句柄，因此双击最终 exe 只出现启动器 GUI，不会另弹黑色命令框。仅当外层从既有终端被调用时才 `AttachConsole(ATTACH_PARENT_PROCESS)` 借用父终端输出；绝不可 `AllocConsole`。
 
 ## 5. 签发本机许可证（仅发行方）
 
