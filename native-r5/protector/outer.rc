@@ -1,0 +1,29 @@
+#pragma code_page(65001)
+1 ICON "icon.ico"
+1 24 "protector.manifest"
+501 610 "payload.bin"
+1 VERSIONINFO
+FILEVERSION 5,5,26,1218
+PRODUCTVERSION 5,5,26,1218
+FILEOS 0x40004L
+FILETYPE 0x1L
+BEGIN
+ BLOCK "StringFileInfo"
+ BEGIN
+  BLOCK "080404b0"
+  BEGIN
+   VALUE "CompanyName", "XWALL Native - protected launcher"
+   VALUE "FileDescription", "XWALL Virtual Dongle Launcher (native, AES-GCM protected) 5.5.26.1218"
+   VALUE "FileVersion", "5.5.26.1218"
+   VALUE "InternalName", "XWall-MianGou-5.5.26.1218"
+   VALUE "OriginalFilename", "XWall-MianGou-5.5.26.1218.exe"
+   VALUE "ProductName", "XWALL Native Authorization Launcher"
+   VALUE "ProductVersion", "5.5.26.1218"
+   VALUE "Comments", "Original XWall file version 5.5.26.1218; native outer envelope with AES-256-GCM and UPX"
+  END
+ END
+ BLOCK "VarFileInfo"
+ BEGIN
+  VALUE "Translation", 0x0804, 1200
+ END
+END

@@ -65,9 +65,11 @@ static BOOL WINAPI shim_sd_get(HANDLE h,void* data,DWORD prop,DWORD* type,void* 
 static BOOL WINAPI shim_sd_destroy(HANDLE h){if(h==g_disk_handle)g_disk_handle=nullptr;return g_real_sd_destroy?g_real_sd_destroy(h):FALSE;}
 static void install_setupdi_hooks(){
  HMODULE exe=GetModuleHandleW(nullptr);if(!exe){logline("error exe module unavailable\r\n");return;}
- void** iat=(void**)((char*)exe+0x57FDB8);
+ wchar_t selfPath[MAX_PATH]{};if(!GetModuleFileNameW(nullptr,selfPath,MAX_PATH))return;const wchar_t* selfName=wcsrchr(selfPath,L'\\');selfName=selfName?selfName+1:selfPath;if(_wcsicmp(selfName,L"XWall.exe")!=0){logline("setupdi hook skipped for non-XWall host\r\n");return;}
+ // 5.5.26.1218: .idata thunk table is [GetClassDevsW, DestroyDeviceInfoList, EnumDeviceInfo, GetDeviceRegistryPropertyW].
+ void** iat=(void**)((char*)exe+0x5A0358);
  DWORD old=0;if(!VirtualProtect(iat,32,PAGE_READWRITE,&old)){logline("error setupdi iat protect failed\r\n");return;}
- if(!g_real_sd_gcd){g_real_sd_gcd=(PFN_SD_GCD)iat[0];g_real_sd_enum=(PFN_SD_ENUM)iat[1];g_real_sd_destroy=(PFN_SD_DESTROY)iat[2];g_real_sd_get=(PFN_SD_GET)iat[3];iat[0]=(void*)shim_sd_gcd;iat[1]=(void*)shim_sd_enum;iat[2]=(void*)shim_sd_destroy;iat[3]=(void*)shim_sd_get;FlushInstructionCache(GetCurrentProcess(),iat,32);logline("ready setupdi virtual disk hooks installed\r\n");}
+ if(!g_real_sd_gcd){g_real_sd_gcd=(PFN_SD_GCD)iat[0];g_real_sd_destroy=(PFN_SD_DESTROY)iat[1];g_real_sd_enum=(PFN_SD_ENUM)iat[2];g_real_sd_get=(PFN_SD_GET)iat[3];iat[0]=(void*)shim_sd_gcd;iat[1]=(void*)shim_sd_destroy;iat[2]=(void*)shim_sd_enum;iat[3]=(void*)shim_sd_get;FlushInstructionCache(GetCurrentProcess(),iat,32);logline("ready setupdi virtual disk hooks installed\r\n");}
  DWORD tmp=0;VirtualProtect(iat,32,old,&tmp);
 }
 DWORD WINAPI installer(void*){

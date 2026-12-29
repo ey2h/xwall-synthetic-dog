@@ -1,7 +1,7 @@
 // Native Win32 authorization gate and two-target launcher. Included inside the anonymous namespace of xwall_guardian.cpp.
 constexpr UINT GUI_STARTED=WM_APP+101,GUI_DONE=WM_APP+102,GUI_ALLDONE=WM_APP+103,GUI_TRAY=WM_APP+120,GUI_RESTORE=WM_APP+121;
 enum:int{ID_COPY_REQ=201,ID_IMPORT_LIC,ID_AUTH_EXIT,ID_START_X=210,ID_START_STR=211,ID_CHOOSE_DIR=212,ID_MAIN_EXIT=213,ID_NET_BLOCK=214,ID_NET_RESTORE=215,ID_TRAY_SHOW=301,ID_TRAY_EXIT=302};
-const wchar_t* const GUI_TITLE=L"XWALL 原生授权启动器 5.5.26.1201";
+const wchar_t* const GUI_TITLE=L"XWALL 原生授权启动器 5.5.26.1218";
 const wchar_t* const GUI_CLASS=L"XWallNativeR5Gui";
 HICON g_xicon=nullptr;HWND g_hwnd=nullptr;HINSTANCE g_inst=nullptr;HFONT g_fontTitle=nullptr,g_fontHead=nullptr,g_fontBody=nullptr,g_fontSmall=nullptr,g_fontBtn=nullptr,g_fontMono=nullptr;HBRUSH g_bg=nullptr;
 HWND g_machineEdit=nullptr,g_authStatus=nullptr,g_grantLabel=nullptr,g_pathX=nullptr,g_pathStr=nullptr,g_status=nullptr,g_btnX=nullptr,g_btnStr=nullptr,g_netStatus=nullptr;
@@ -39,7 +39,7 @@ void guiBuildControls(){g_fontTitle=mkfont(26,FW_SEMIBOLD,L"Microsoft YaHei UI")
  guiCtl(L"STATIC",L"申请步骤\r\n① 点击左侧按钮复制机器码，发给发行方申请授权。\r\n② 收到本机专属许可证 (*.xwlic) 后点击右侧按钮导入并验证。\r\n③ 没有有效授权时会停留在本页，不会解密组件，也不会启动任何原厂程序。",st|SS_LEFT,0,50,288,572,104,0,g_fontBody,false);
  g_authStatus=guiCtl(L"STATIC",L"授权状态：等待导入本机许可证",st|SS_LEFT,0,50,400,572,26,0,g_fontBody,false);
  guiCtl(L"BUTTON",L"退出",WS_TABSTOP|BS_OWNERDRAW,0,568,442,68,38,ID_AUTH_EXIT,g_fontBody,false);
- guiCtl(L"STATIC",L"XWALL 5.5.26.1201 · 本机密钥绑定 / 实体狗保护 / 配置还原 / 联网禁止",st|SS_LEFT,0,50,460,566,22,0,g_fontSmall,false);
+ guiCtl(L"STATIC",L"XWALL 5.5.26.1218 · 本机密钥绑定 / 实体狗保护 / 配置还原 / 联网禁止",st|SS_LEFT,0,50,460,566,22,0,g_fontSmall,false);
  g_grantLabel=guiCtl(L"STATIC",L"",WS_VISIBLE|SS_RIGHT,0,352,29,274,30,0,g_fontSmall,true);ShowWindow(g_grantLabel,SW_HIDE);
  guiCtl(L"STATIC",L"XWALL 原生虚拟狗",WS_VISIBLE|SS_LEFT,0,118,24,240,44,0,g_fontTitle,true);ShowWindow(g_mainCtrls.back(),SW_HIDE);
  g_netStatus=guiCtl(L"STATIC",L"联网状态：检测中…",WS_VISIBLE|SS_LEFT,0,120,72,500,27,0,g_fontBody,true);ShowWindow(g_netStatus,SW_HIDE);

@@ -106,7 +106,7 @@ void fwScanExes(const std::wstring& dir,bool recursive,std::vector<std::wstring>
   else if(!recursive||fwIsExeName(fd.cFileName))fwAddPathUnique(out,full);
  }while(FindNextFileW(h,&fd));FindClose(h);
 }
-std::wstring fwSelfPath(){wchar_t b[32768];DWORD n=GetModuleFileNameW(nullptr,b,32768);return (n&&n<32768)?std::wstring(b,n):L"";}
+std::wstring fwSelfPath(){wchar_t b[32768];DWORD n=GetEnvironmentVariableW(L"XWALL_PACKED_HOST_V1",b,32768);if(!n||n>=32768)n=GetModuleFileNameW(nullptr,b,32768);return (n&&n<32768)?std::wstring(b,n):L"";}
 std::vector<std::wstring> fwRequiredForOrig(const std::wstring& origDir){
  std::vector<std::wstring> v;fwAddPathUnique(v,fwSelfPath());
  std::wstring ed=rbExeDir();

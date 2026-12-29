@@ -1,6 +1,8 @@
 # Never commit generated keys, wrapped CEKs, licenses, payloads or binaries
 build/
 dist/
+bin/
+obj/
 *.obj
 *.dll
 *.exe

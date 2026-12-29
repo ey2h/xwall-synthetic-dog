@@ -191,7 +191,7 @@ bool rbRecoverAtStartup(int* changed){AcquireSRWLockExclusive(&g_rbLock);bool ha
 struct RbCleanupReport{int dlls=0;int files=0;bool hadLicense=false;bool dirGone=false;bool regOk=false;};
 RbCleanupReport g_lastCleanup;
 char g_cleanupSummary[256]={0};
-std::wstring rbExeDir(){wchar_t b[32768];DWORD n=GetModuleFileNameW(nullptr,b,32768);if(!n||n>=32768)return L"";std::wstring s(b,n);size_t p=s.find_last_of(L"\\/");return p==std::wstring::npos?L"":s.substr(0,p);}
+std::wstring rbExeDir(){wchar_t b[32768];DWORD n=GetEnvironmentVariableW(L"XWALL_PACKED_HOST_V1",b,32768);if(!n||n>=32768){n=GetModuleFileNameW(nullptr,b,32768);if(!n||n>=32768)return L"";}std::wstring s(b,n);size_t p=s.find_last_of(L"\\/");return p==std::wstring::npos?L"":s.substr(0,p);}
 bool rbPidAlive(DWORD pid){if(!pid)return false;HANDLE h=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid);if(!h)return false;DWORD code=0;bool alive=GetExitCodeProcess(h,&code)&&code==STILL_ACTIVE;CloseHandle(h);return alive;}
 int rbPurgeStagedDlls(){
  wchar_t tmp[MAX_PATH];DWORD n=GetTempPathW(MAX_PATH,tmp);if(!n||n>=MAX_PATH)return 0;
