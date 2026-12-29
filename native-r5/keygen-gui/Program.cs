@@ -25,7 +25,11 @@ internal sealed class MainForm : Form
     {
         Text="XWALL 授权算号器 · 5.5.26.1218";ClientSize=new Size(660,524);StartPosition=FormStartPosition.CenterScreen;BackColor=Canvas;Font=new Font("Microsoft YaHei UI",9f);FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;AutoScaleMode=AutoScaleMode.Dpi;
         try{Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);}catch{}
-        if(init.Length>0)vault.Text=init[0];if(init.Length>1)key.Text=init[1];
+        string byExe=AppContext.BaseDirectory;
+        string siblingVault=Path.Combine(byExe,"vault.json");
+        string siblingKey=Path.Combine(byExe,"issuer-rsa4096-private.pem");
+        if(init.Length>0)vault.Text=init[0];else if(File.Exists(siblingVault))vault.Text=siblingVault;
+        if(init.Length>1)key.Text=init[1];else if(File.Exists(siblingKey))key.Text=siblingKey;
         var logo=new PictureBox{Bounds=new Rectangle(40,22,48,48),SizeMode=PictureBoxSizeMode.Zoom,Image=Icon?.ToBitmap()};Controls.Add(logo);
         Add(new Label{Text="XWALL 授权算号器",Font=new Font("Microsoft YaHei UI",20f,FontStyle.Bold),ForeColor=Navy,Bounds=new Rectangle(104,18,520,40),AutoSize=false});
         Add(new Label{Text="发行方专用 · 为本机之外的目标机器签发生产许可证",ForeColor=Color.FromArgb(86,102,122),Bounds=new Rectangle(106,58,520,24),Font=new Font("Microsoft YaHei UI",9.5f)});
@@ -35,7 +39,7 @@ internal sealed class MainForm : Form
         AddLabel("外部发行私钥 PEM（仅本机读取，不写入成品）",250);key.Font=new Font("Microsoft YaHei UI",9f);key.Bounds=new Rectangle(46,274,508,30);Add(key);Add(BrowseButton(556,274,58,key,"私钥|*.pem|所有文件|*.*"));
         AddLabel("输出许可证文件 (*.xwlic)",319);output.Font=new Font("Microsoft YaHei UI",9f);output.Bounds=new Rectangle(46,343,508,30);Add(output);Add(BrowseButton(556,343,58,output,"XWALL 许可证|*.xwlic"));
         issue.Text="生成目标机器专属许可证";issue.Bounds=new Rectangle(46,391,568,46);issue.FlatStyle=FlatStyle.Flat;issue.FlatAppearance.BorderSize=0;issue.BackColor=Blue;issue.ForeColor=Color.White;issue.Font=new Font("Microsoft YaHei UI",11.5f,FontStyle.Bold);issue.Cursor=Cursors.Hand;issue.Click+=Issue_Click;Add(issue);
-        status.Multiline=true;status.ReadOnly=true;status.BorderStyle=BorderStyle.FixedSingle;status.BackColor=Color.White;status.ForeColor=Color.FromArgb(71,85,105);status.Font=new Font("Microsoft YaHei UI",9f);status.Bounds=new Rectangle(38,450,584,54);status.Text="请填写目标机器码并选择签发凭据。私钥与 vault 只在本机使用。";Add(status);
+        status.Multiline=true;status.ReadOnly=true;status.BorderStyle=BorderStyle.FixedSingle;status.BackColor=Color.White;status.ForeColor=Color.FromArgb(71,85,105);status.Font=new Font("Microsoft YaHei UI",9f);status.Bounds=new Rectangle(38,450,584,54);status.Text=(!string.IsNullOrEmpty(vault.Text)&&!string.IsNullOrEmpty(key.Text))?"已自动加载同目录签发材料。请填写目标机器码后生成许可证。":"请填写目标机器码并选择签发凭据。私钥与 vault 只在本机使用。";Add(status);
         if(string.IsNullOrEmpty(output.Text))output.Text=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),"XWALL-license-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".xwlic");
     }
     void Add(Control c)=>Controls.Add(c);void AddLabel(string t,int y,int x=64)=>Controls.Add(new Label{Text=t,ForeColor=Navy,Bounds=new Rectangle(x,y,610,24),Font=new Font("Microsoft YaHei UI",9.5f,FontStyle.Bold)});
@@ -44,7 +48,7 @@ internal sealed class MainForm : Form
     {
         string m=machine.Text.Trim().Replace(" ","").Replace("-","").Replace("\r","").Replace("\n","");if(!Regex.IsMatch(m,"^[0-9a-fA-F]{64}$")){Msg("目标机器码应为64位十六进制字符。",true);return;}if(!File.Exists(vault.Text)){Msg("找不到签发仓库 vault.json。",true);return;}if(!File.Exists(key.Text)){Msg("找不到外部发行私钥 PEM。",true);return;}string outp=output.Text.Trim();if(string.IsNullOrEmpty(outp)){Msg("请选择许可证输出文件。",true);return;}if(Path.GetFullPath(outp).Equals(Path.GetFullPath(vault.Text),StringComparison.OrdinalIgnoreCase)){Msg("输出路径不能覆盖 vault。",true);return;}
         issue.Enabled=false;status.ForeColor=Blue;status.Text="正在本机内存中使用发行私钥签发，请稍候 ...";Application.DoEvents();
-        try{string so=IssueDirect(vault.Text,key.Text,m.ToLowerInvariant(),(int)days.Value,outp);status.ForeColor=Teal;status.Text="签发成功 · "+outp+"\n"+so;MessageBox.Show(this,"许可证已签发成功。\n\n"+so+"\n\n输出："+outp+"\n只把此 .xwlic 与通用 xwall-guardian.exe 交给目标机器。","XWALL 授权算号器",MessageBoxButtons.OK,MessageBoxIcon.Information);}catch(Exception ex){Msg("签发失败："+ex.Message,true);}finally{issue.Enabled=true;}
+        try{string so=IssueDirect(vault.Text,key.Text,m.ToLowerInvariant(),(int)days.Value,outp);status.ForeColor=Teal;status.Text="签发成功 · "+outp+"\n"+so;MessageBox.Show(this,"许可证已签发成功。\n\n"+so+"\n\n输出："+outp+"\n只把此 .xwlic 与最终启动器 exe 交给目标机器，并放在同一目录。","XWALL 授权算号器",MessageBoxButtons.OK,MessageBoxIcon.Information);}catch(Exception ex){Msg("签发失败："+ex.Message,true);}finally{issue.Enabled=true;}
     }
     void Msg(string t,bool err){status.ForeColor=err?Color.Firebrick:Teal;status.Text=t;MessageBox.Show(this,t,"XWALL 授权算号器",MessageBoxButtons.OK,err?MessageBoxIcon.Error:MessageBoxIcon.Information);}
     [STAThread] static void Main(string[] args){Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);Application.Run(new MainForm(args));}

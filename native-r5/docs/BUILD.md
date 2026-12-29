@@ -90,7 +90,7 @@ dist\XWall-MianGou-5.5.26.1218.exe verify --license <目标机.xwlic>
 dotnet publish keygen-gui\XwKeygenGui.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o <private-issuer-dir>
 ```
 
-运行时把私有 `vault.json`、外部私钥 PEM 路径作为参数传入或 GUI 选择。GUI/Forge 源码不含真实私钥或 vault。
+签发 GUI 支持命令行参数传入私有 vault 与外部私钥，也支持把 `vault.json`、`issuer-rsa4096-private.pem` 与 `XwKeygenGui.exe` 同目录放置：**无参数直接双击 exe 时自动发现并预填这两个同目录路径**（状态栏显示“已自动加载同目录签发材料”），不会自动加载别处的旧版材料。GUI/Forge 源码不含真实私钥或 vault。
 
 ## 6. 发布前检查
 
